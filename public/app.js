@@ -1,40 +1,24 @@
 const HAND_SIZE = 5;
 const TURN_STATUS_DOUBLE_TAP_MS = 450;
 const SEAT_SWITCH_PROMPT_GUARD_MS = 600;
-const CARD_ASSET_FADE_MS = 160;
-const SELECTION_EXIT_MS = 220;
-const CLUE_LABEL_EXIT_MS = 180;
-const CLUE_CHOOSER_EXIT_MS = 180;
-const ACTION_MOVE_MS = 900;
-const ACTION_SETTLE_MS = 90;
-const REPLAY_ACTION_MOVE_MS = 520;
-const REPLAY_ACTION_REVEAL_MS = 120;
+const ACTION_MOVE_MS = 650;
+const DISCARD_MOVE_MS = 500;
 const REPLAY_ACTION_FLIP_MS = 220;
-const REPLAY_ACTION_SETTLE_MS = 0;
-const DRAW_CARD_MOVE_MS = 520;
-const CARD_LAYOUT_SYNC_MS = 140;
+const DRAW_CARD_MOVE_MS = 390;
+const CARD_LAYOUT_SYNC_MS = 64;
 const CARD_LAYOUT_ANIMATION_MS = 220;
 const CARD_LAYOUT_REPLAY_SYNC_MS = 500;
 const DISCARD_CARD_WIDTH = 34;
 const DISCARD_CARD_HEIGHT = DISCARD_CARD_WIDTH * 510 / 322;
-const MISPLAY_FIRST_LEG_MS = 760;
-const MISPLAY_DEFLECT_AT_MS = 600;
-const MISPLAY_SECOND_LEG_MS = 680;
-const MISPLAY_ARC_LIFT_PX = 88;
+const MISPLAY_DEFLECT_AT_MS = 550;
+const MISPLAY_SECOND_LEG_MS = 350;
 const ACTION_ANIMATION_TIMINGS = {
   move: ACTION_MOVE_MS,
-  settle: ACTION_SETTLE_MS,
-  misplayFirstLeg: MISPLAY_FIRST_LEG_MS,
+  discard: DISCARD_MOVE_MS,
   misplayDeflectAt: MISPLAY_DEFLECT_AT_MS,
   misplaySecondLeg: MISPLAY_SECOND_LEG_MS
 };
-const REPLAY_ACTION_ANIMATION_TIMINGS = {
-  move: REPLAY_ACTION_MOVE_MS,
-  settle: REPLAY_ACTION_SETTLE_MS,
-  misplayFirstLeg: REPLAY_ACTION_MOVE_MS,
-  misplayDeflectAt: Math.round(REPLAY_ACTION_MOVE_MS * 0.64),
-  misplaySecondLeg: REPLAY_ACTION_MOVE_MS
-};
+const REPLAY_ACTION_ANIMATION_TIMINGS = ACTION_ANIMATION_TIMINGS;
 const PLAYER_PREFERENCES_STORAGE_KEY = "barHanabiPreferences:v1";
 const VALID_HINT_PREFERENCES = [1, 2, 3, 4, 5, 6, 7, 8];
 const VALID_BOMB_PREFERENCES = [0, 1, 2, 3];
@@ -61,8 +45,8 @@ const state = {
   mySeat: "A",
   selectedCards: { A: [], B: [] },
   peerSelectedCards: { A: [], B: [] },
-  selectionExitKinds: {},
-  selectionExitTimers: {},
+  previewNumber: 0,
+  layoutNumber: 0,
   localLayouts: {},
   layoutAnimationCardIds: {},
   layoutAnimationTimers: {},
@@ -72,7 +56,7 @@ const state = {
   pendingRoom: null,
   events: null,
   isOnline: false,
-  clueChooserHideTimer: null,
+  partnerSeen: false,
   seenCardIds: new Set(),
   hasRenderedRoom: false,
   lastAnimatedResultKey: "",
@@ -82,11 +66,7 @@ const state = {
   pendingDrawAnimation: null,
   toastTimer: null,
   clueChooserResolve: null,
-  settingsPopoverHideTimer: null,
-  rotationWheelAnimationFrame: null,
-  deckRevealHideTimer: null,
   deckRevealRenderKey: null,
-  rotationWheelAnimationTimer: null,
   layoutCheckpointTimer: null,
   replay: {
     data: null,
@@ -113,6 +93,11 @@ const roomCodeLabel = document.querySelector("#roomCodeLabel");
 const turnStatus = document.querySelector("#turnStatus");
 const deckTile = document.querySelector("#deckTile");
 const deckCount = document.querySelector("#deckCount");
+const discardSheet = document.querySelector("#discardSheet");
+const inspectDiscards = document.querySelector("#inspectDiscards");
+const resultSheet = document.querySelector("#resultSheet");
+const confirmSheet = document.querySelector("#confirmSheet");
+const finalLink = document.querySelector("#finalLink");
 const bombCount = document.querySelector("#bombCount");
 const hintCount = document.querySelector("#hintCount");
 const fireworks = document.querySelector("#fireworks");
@@ -123,8 +108,13 @@ const opponentHand = document.querySelector("#opponentHand");
 const selfPlayButton = document.querySelector("#selfPlayButton");
 const selfDiscardButton = document.querySelector("#selfDiscardButton");
 const clueButton = document.querySelector("#clueButton");
+const clueActionLabel = document.querySelector("#clueActionLabel");
 const selfControls = document.querySelector(".self-controls");
 const rotationWheel = document.querySelector("#rotationWheel");
+const rotationReading = document.querySelector("#rotationReading");
+const settingsCode = document.querySelector("#settingsCode");
+const roomPresence = document.querySelector("#roomPresence");
+const seatName = document.querySelector("#seatName");
 const settingsButton = document.querySelector("#settingsButton");
 const settingsPopover = document.querySelector("#settingsPopover");
 const settingsCloseButton = document.querySelector("#settingsCloseButton");
@@ -155,7 +145,16 @@ const deckRevealCloseButton = document.querySelector("#deckRevealCloseButton");
 let lastTurnStatusTapAt = 0;
 let lastSeatSwitchPromptAt = 0;
 
+function setSetupPending(pending) {
+  if (!pending && state.currentCode && !state.room) return;
+  createRoomButton.disabled = pending;
+  joinForm.querySelector("button").disabled = pending;
+  setupView.setAttribute("aria-busy", String(pending));
+}
+
 createRoomButton.addEventListener("click", async () => {
+  if (createRoomButton.disabled) return;
+  setSetupPending(true);
   try {
     const room = await request("/api/rooms", {
       method: "POST",
@@ -164,18 +163,22 @@ createRoomButton.addEventListener("click", async () => {
     await enterRoom(room.code, { defaultSeat: "A", forceSeat: true });
   } catch (error) {
     showToast(error.message);
+  } finally {
+    setSetupPending(false);
   }
 });
 
 joinForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const code = roomCodeInput.value.trim().toUpperCase();
-  if (!code) return;
-
+  if (!code || createRoomButton.disabled) return;
+  setSetupPending(true);
   try {
     await enterRoom(code, { defaultSeat: "B" });
   } catch (error) {
     showToast(error.message);
+  } finally {
+    setSetupPending(false);
   }
 });
 
@@ -187,10 +190,30 @@ selfPlayButton.addEventListener("click", () => actionSelected(state.mySeat, "pla
 selfDiscardButton.addEventListener("click", () => actionSelected(state.mySeat, "discard"));
 clueButton.addEventListener("click", () => giveClue());
 rotationWheel.addEventListener("pointerdown", handleRotationWheelPointerDown);
+rotationWheel.addEventListener("keydown", handleRotationKey);
+document.querySelector("#settingsRoomLink").addEventListener("click", copyRoomLink);
+document.querySelector("#switchSeatButton").addEventListener("click", () => {
+  closeSettingsPopover();
+  confirmSeatSwitch();
+});
+for (const surface of [selfHand, opponentHand]) {
+  surface.addEventListener("pointerdown", (event) => {
+    if (event.target !== surface || !canArrangeOwnCards() || state.activeDrag) return;
+    const seat = surface === selfHand ? state.mySeat : opponentSeat();
+    const ids = selectedCardIds(seat);
+    if (!ids.length) return;
+    state.selectedCards[seat] = [];
+    updateSelectionClasses();
+    syncLiveClueSelection(seat);
+  });
+}
 hintSetting.addEventListener("change", savePlayerPreferences);
 bombSetting.addEventListener("change", savePlayerPreferences);
 rainbowSetting.addEventListener("change", savePlayerPreferences);
-autoClueToggle.addEventListener("change", savePlayerPreferences);
+autoClueToggle.addEventListener("change", () => {
+  savePlayerPreferences();
+  updateActionButtons();
+});
 manualRotationToggle.addEventListener("change", () => {
   savePlayerPreferences();
   handleManualRotationToggle();
@@ -234,21 +257,57 @@ window.addEventListener("keydown", (event) => {
   }
 });
 
-resetButton.addEventListener("click", async () => {
+inspectDiscards.addEventListener("click", () => {
+  renderDiscardSheet(tableDisplayRoom());
+  discardSheet.showModal();
+});
+discardSheet.addEventListener("click", (event) => {
+  if (event.target !== discardSheet) return;
+  const { left, right, top, bottom } = discardSheet.getBoundingClientRect();
+  if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+    discardSheet.close();
+  }
+});
+finalLink.addEventListener("click", showResult);
+document.querySelector("#viewReplay").addEventListener("click", () => {
+  if (state.replay.failed && !state.replay.loading) fetchReplay({ openAtLatest: true });
+});
+document.querySelector("#playAgain").addEventListener("click", restartRoom);
+resetButton.addEventListener("click", restartRoom);
+
+function confirmChange(title, detail, label, destructive = false) {
+  if (confirmSheet.open) return Promise.resolve(false);
+  document.querySelector("#confirmTitle").textContent = title;
+  document.querySelector("#confirmDetail").textContent = detail;
+  const accept = document.querySelector("#confirmAction");
+  accept.textContent = label;
+  accept.classList.toggle("danger-outline", destructive);
+  confirmSheet.returnValue = "cancel";
+  return new Promise((resolve) => {
+    confirmSheet.addEventListener("close", () => resolve(confirmSheet.returnValue === "accept"), { once: true });
+    confirmSheet.showModal();
+  });
+}
+
+async function restartRoom() {
   closeSettingsPopover();
-  if (!window.confirm("Start a fresh game in this room?")) return;
+  const ended = state.room?.status === "ended";
+  const agreed = ended
+    ? await confirmChange("Rematch?", "Replaces this replay for both players.", "Rematch")
+    : await confirmChange("Restart game?", "Both hands will be redealt.", "Restart", true);
+  if (!agreed) return;
   const updated = await action({ type: "reset" });
   if (updated) {
     resetReplayState();
     resetLocalSelections({ update: false });
     applyRoomState(updated);
   }
-});
+}
 
 forfeitButton.addEventListener("click", async () => {
   closeSettingsPopover();
   if (!state.room || state.room.status === "ended") return;
-  if (!window.confirm("End this game and open the replay?")) return;
+  if (!await confirmChange("Forfeit game?", "Ends play for both players.", "Forfeit", true)) return;
   const updated = await action({ type: "forfeit" });
   if (updated) {
     resetLocalSelections({ update: false });
@@ -266,11 +325,20 @@ window.addEventListener("hashchange", () => {
 window.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     reconnectCurrentRoom();
+  } else {
+    settleTableMotion();
   }
 });
 
 window.addEventListener("pageshow", () => {
   reconnectCurrentRoom();
+});
+
+window.addEventListener("offline", () => {
+  if (state.room) setConnection(false);
+});
+window.addEventListener("online", () => {
+  if (!state.isOnline) reconnectCurrentRoom();
 });
 
 applyPlayerPreferences(loadPlayerPreferences());
@@ -279,6 +347,8 @@ installDebugActions();
 const initialRoom = readHashRoom();
 if (initialRoom) {
   enterRoom(initialRoom, { defaultSeat: "B" });
+} else {
+  window.addEventListener("load", warmCardArt, { once: true });
 }
 
 function readHashRoom() {
@@ -358,6 +428,7 @@ function normalizeBooleanPreference(value, fallback) {
 
 async function enterRoom(code, options = {}) {
   const normalizedCode = String(code || "").trim().toUpperCase();
+  setSetupPending(true);
   try {
     await request(`/api/rooms?code=${encodeURIComponent(normalizedCode)}`);
   } catch (error) {
@@ -367,35 +438,57 @@ async function enterRoom(code, options = {}) {
 
   resetLocalSelections();
   resetReplayState({ update: false });
+  state.room = null;
+  state.hasRenderedRoom = false;
   state.mySeat = options.forceSeat
     ? normalizeSeatOption(options.defaultSeat, "A")
     : seatForRoom(normalizedCode, options.defaultSeat || "B");
   resetReplayHandViews();
   rememberSeatForRoom(normalizedCode, state.mySeat);
+  state.partnerSeen = false;
   state.currentCode = normalizedCode;
   window.location.hash = `room=${encodeURIComponent(normalizedCode)}`;
-  setupView.classList.add("hidden");
-  gameView.classList.remove("hidden");
-  updateRoomCodeLabel(normalizedCode);
   connectEvents(normalizedCode);
+}
+
+// Request every face in a fixed order. A concealed play can flip immediately
+// even when this phone has not yet seen the face.
+function warmCardArt() {
+  for (const color of COLORS) {
+    for (let rank = 1; rank <= 5; rank++) {
+      const image = new Image();
+      image.fetchPriority = "low";
+      image.src = cardAssetPath({ color: color.id, rank });
+    }
+  }
 }
 
 function updateRoomCodeLabel(code) {
   const normalizedCode = String(code || state.currentCode || state.room?.code || "").trim().toUpperCase();
+  if (state.isOnline && otherPlayerConnected()) state.partnerSeen = true;
   const status = roomCodeStatus(normalizedCode);
-  roomCodeLabel.textContent = status.label;
+  settingsCode.textContent = normalizedCode;
+  seatName.textContent = `Seat ${state.mySeat}`;
+  roomPresence.dataset.presence = status.presence;
+  if (roomPresence.textContent !== status.detail) roomPresence.textContent = status.detail;
+  if (roomCodeLabel.textContent !== status.label) roomCodeLabel.textContent = status.label;
   roomCodeLabel.dataset.presence = status.presence;
   roomCodeLabel.setAttribute("aria-label", `Copy room link for ${normalizedCode}`);
+  roomCodeLabel.setAttribute("aria-description", status.detail);
+  roomCodeLabel.title = `${status.detail} · Copy room link`;
 }
 
 function roomCodeStatus(code) {
   if (state.room && !state.isOnline) {
-    return { label: "Reconnecting", presence: "reconnecting" };
+    return { label: "Reconnecting", presence: "reconnecting", detail: "Reconnecting" };
   }
   if (otherPlayerConnected()) {
-    return { label: "Connected", presence: "connected" };
+    return { label: "", presence: "connected", detail: "Connected" };
   }
-  return { label: code, presence: "code" };
+  if (state.partnerSeen) {
+    return { label: "Partner away", presence: "away", detail: "Partner away" };
+  }
+  return { label: code, presence: "code", detail: "Waiting" };
 }
 
 function roomSeatKey(code) {
@@ -447,14 +540,14 @@ function handleTurnStatusKeyDown(event) {
   confirmSeatSwitch();
 }
 
-function confirmSeatSwitch() {
+async function confirmSeatSwitch() {
   if (!state.room) return;
   const now = Date.now();
   if (now - lastSeatSwitchPromptAt < SEAT_SWITCH_PROMPT_GUARD_MS) return;
   lastSeatSwitchPromptAt = now;
 
   const nextSeat = opponentSeat();
-  if (!window.confirm("Switch to the other player?")) return;
+  if (!await confirmChange(`Switch to seat ${nextSeat}?`, "", "Switch")) return;
   switchSeat(nextSeat);
 }
 
@@ -466,33 +559,34 @@ function toggleSettingsPopover() {
   }
 }
 
-function openPopover({ element, trigger, timerKey, onOpen }) {
-  window.clearTimeout(state[timerKey]);
-  state[timerKey] = null;
+function openPopover({ element, trigger, onOpen }) {
+  gameView.inert = true;
   element.classList.remove("hidden", "is-closing");
   element.setAttribute("aria-hidden", "false");
   trigger?.setAttribute("aria-expanded", "true");
+  element.getBoundingClientRect();
   requestAnimationFrame(() => {
+    if (element.classList.contains("is-closing") || element.classList.contains("hidden")) return;
     element.classList.add("is-open");
     onOpen?.();
   });
 }
 
-function closePopover({ element, trigger, timerKey, immediate = false, onFinish }) {
+function closePopover({ element, trigger, immediate = false, onFinish }) {
   if (!element || element.classList.contains("hidden")) return;
-  window.clearTimeout(state[timerKey]);
   element.classList.remove("is-open");
   element.classList.add("is-closing");
   element.setAttribute("aria-hidden", "true");
   trigger?.setAttribute("aria-expanded", "false");
+  gameView.inert = false;
   if (element.contains(document.activeElement)) {
-    trigger?.focus();
+    trigger?.focus({ preventScroll: true });
   }
 
   const finish = () => {
+    if (!element.classList.contains("is-closing")) return;
     element.classList.add("hidden");
     element.classList.remove("is-closing");
-    state[timerKey] = null;
     onFinish?.();
   };
 
@@ -500,14 +594,21 @@ function closePopover({ element, trigger, timerKey, immediate = false, onFinish 
     finish();
     return;
   }
-  state[timerKey] = window.setTimeout(finish, CLUE_CHOOSER_EXIT_MS);
+  // Follow the compositor, including when a partially opened sheet reverses.
+  afterTransitions(element, finish);
+}
+
+function afterTransitions(element, finish) {
+  const animations = element.getAnimations?.() || [];
+  if (!animations.length) return finish();
+  // Reopening cancels the exit transition and keeps the element mounted.
+  Promise.all(animations.map(animation => animation.finished)).then(finish, () => {});
 }
 
 function openSettingsPopover() {
   openPopover({
     element: settingsPopover,
     trigger: settingsButton,
-    timerKey: "settingsPopoverHideTimer",
     onOpen: () => settingsPopover.querySelector("button, input")?.focus()
   });
   renderReplaySettingsControls();
@@ -516,8 +617,7 @@ function openSettingsPopover() {
 function closeSettingsPopover() {
   closePopover({
     element: settingsPopover,
-    trigger: settingsButton,
-    timerKey: "settingsPopoverHideTimer"
+    trigger: settingsButton
   });
 }
 
@@ -543,7 +643,6 @@ function openDeckReveal() {
   openPopover({
     element: deckReveal,
     trigger: deckTile,
-    timerKey: "deckRevealHideTimer",
     onOpen: () => deckRevealCloseButton.focus()
   });
 }
@@ -552,7 +651,6 @@ function closeDeckReveal(options = {}) {
   closePopover({
     element: deckReveal,
     trigger: deckTile,
-    timerKey: "deckRevealHideTimer",
     immediate: options.immediate
   });
 }
@@ -562,13 +660,15 @@ function renderRemainingDeck(cards) {
   if (renderKey === state.deckRevealRenderKey) return;
   state.deckRevealRenderKey = renderKey;
 
-  deckRevealCount.textContent = `${cards.length} ${cards.length === 1 ? "card" : "cards"}`;
+  deckRevealCount.textContent = cards.length;
   deckRevealGrid.replaceChildren(...cards.map((card) => createMiniCard(card)));
 }
 
 function switchSeat(nextSeat) {
   const normalizedSeat = normalizeSeatOption(nextSeat, state.mySeat);
   if (normalizedSeat === state.mySeat) return;
+  state.partnerSeen = false;
+  cancelReplayActionAnimation();
   state.mySeat = normalizedSeat;
   resetReplayHandViews();
   resetLocalSelections();
@@ -589,13 +689,14 @@ function leaveRoom(message) {
   state.layoutCheckpointTimer = null;
   state.currentCode = null;
   state.room = null;
+  setSetupPending(false);
   state.deckRevealRenderKey = null;
-  state.liveActionAnimation = null;
-  state.pendingDrawAnimation = null;
+  cancelLiveFlight();
   state.seenCardIds.clear();
   resetReplayState({ update: false });
   resetLocalSelections();
   state.hasRenderedRoom = false;
+  closeClueChooserImmediately();
   closeDeckReveal({ immediate: true });
   closeSettingsPopover();
   setupView.classList.remove("hidden");
@@ -614,16 +715,47 @@ function connectEvents(code) {
   setConnection(false);
   state.events = new EventSource(`/events?code=${encodeURIComponent(code)}&seat=${encodeURIComponent(state.mySeat)}`);
 
-  state.events.addEventListener("open", () => {
-    setConnection(true);
-  });
-
   state.events.addEventListener("state", (event) => {
+    if (event.target !== state.events) return;
+    // Keep the lobby visible until we have an actual deal for this seat.
+    const firstDeal = !state.room;
+    if (firstDeal) {
+      setupView.classList.add("hidden");
+      gameView.classList.remove("hidden");
+    }
     applyRoomState(JSON.parse(event.data));
+    // Wait for the current turn before enabling actions or resending a draft.
+    if (!state.isOnline) {
+      setConnection(true);
+      if (state.previewNumber > (state.room.previewNumber || 0)) {
+        syncLiveClueSelection(opponentSeat(), { retry: true });
+      }
+    }
+    if (firstDeal) {
+      setSetupPending(false);
+      if (initialRoom) warmCardArt();
+    }
   });
 
-  state.events.addEventListener("error", () => {
+  state.events.addEventListener("error", async (event) => {
+    if (event.target !== state.events) return;
+    if (!state.room) {
+      leaveRoom("Couldn’t connect to the room. Try again.");
+      return;
+    }
     setConnection(false);
+    // EventSource retries network interruptions, but stops on HTTP errors.
+    const source = event.target;
+    if (source.readyState !== EventSource.CLOSED) return;
+    const response = await fetch(`/api/rooms?code=${encodeURIComponent(code)}`).catch(() => null);
+    if (source !== state.events) return;
+    if (response?.status === 404) {
+      leaveRoom("Room expired. Create a new room.");
+      return;
+    }
+    window.setTimeout(() => {
+      if (source === state.events) reconnectCurrentRoom();
+    }, 3000);
   });
 }
 
@@ -633,13 +765,27 @@ function reconnectCurrentRoom() {
 }
 
 function applyRoomState(nextRoom) {
+  if (nextRoom.updatedAt < state.room?.updatedAt) return;
   const previousTableRoom = tableDisplayRoom();
   const deferRenderForDrag = Boolean(state.activeDrag);
-  const animation = canAnimateActionResultWithActiveDrag(nextRoom) ? actionAnimationSnapshot(nextRoom) : null;
-  fadeRetiredResultHighlight(previousTableRoom, nextRoom);
-  if (nextRoom.status !== "ended" && state.replay.data) {
+  // Presence updates refer to the live room, even while viewing an earlier move.
+  const live = !replayIsOpen();
+  const animation = live && canAnimateActionResultWithActiveDrag(nextRoom) ? actionAnimationSnapshot(nextRoom) : null;
+  if (nextRoom.status !== "ended" && state.room?.status === "ended") {
     resetReplayState({ update: false });
   }
+  // A restart before the first move also has version 1, with the other seat starting.
+  const newDeal = state.room && (nextRoom.version < state.room.version ||
+    (nextRoom.version === 1 && nextRoom.turnSeat !== state.room.turnSeat));
+  if (confirmSheet.open && (newDeal || nextRoom.status !== state.room?.status)) confirmSheet.close("cancel");
+  if (newDeal && discardSheet.open) discardSheet.close();
+  if (nextRoom.status === "ended" || newDeal) {
+    closeClueChooserImmediately();
+  }
+  if (newDeal) state.hasRenderedRoom = false;
+  const interrupted = liveActionAnimationActive() && (newDeal ||
+    nextRoom.turnId !== state.room?.turnId || nextRoom.status !== state.room?.status);
+  if (animation || interrupted || !state.hasRenderedRoom) cancelLiveFlight();
   if (animation) {
     animation.ghost = animation.result.type === "firework" ? createFireworkGhost(animation.result) : null;
     if (animation.replacement) {
@@ -652,17 +798,33 @@ function applyRoomState(nextRoom) {
       clearPendingDrawAnimation(animation.key, { update: false });
     }
   }
+  if (animation) state.liveActionAnimation = animation;
+  if (nextRoom.turnId !== state.room?.turnId || nextRoom.status === "ended") {
+    state.previewNumber = 0;
+    state.selectedCards[opponentSeat()] = [];
+  }
   state.room = nextRoom;
+  // Recover a draft on reload or seat switch. An older echo must never
+  // overwrite newer taps, including a clear made while disconnected.
+  if (canSelectOpponentCards() && nextRoom.previewNumber > state.previewNumber) {
+    state.previewNumber = nextRoom.previewNumber;
+    const draft = nextRoom.cluePreview?.cardIds || [];
+    state.selectedCards[opponentSeat()] = [...draft];
+    if (draft.length) state.selectedCards[state.mySeat] = [];
+  }
   if (state.room.status === "ended") {
     ensureReplayOpenAtLatest();
   }
   clearMissingSelections();
-  applySharedSelection();
-  setConnection(true);
+  const selectionChanged = applySharedSelection();
   if (deferRenderForDrag) {
     state.pendingRoom = state.room;
-    if (animation) {
+    // Keep private layout under the finger while shared clues and turns change.
+    if (selectionChanged || animation || interrupted || nextRoom.turnId !== previousTableRoom?.turnId) {
+      updateSelectionClasses();
       renderActiveDragSafeState();
+    }
+    if (animation) {
       if (!animateActionResult(animation)) {
         animation.ghost?.remove();
         clearPendingDrawAnimation(animation.key);
@@ -694,17 +856,26 @@ async function request(url, options = {}) {
 
 async function action(payload, options = {}) {
   if (!state.room) return;
+  const { code } = state.room;
+  const viewerSeat = state.mySeat;
+  const source = state.events;
   try {
-    return await request("/api/actions", {
+    const updated = await request("/api/actions", {
       method: "POST",
-      body: {
-        code: state.room.code,
-        viewerSeat: state.mySeat,
-        ...payload
-      }
+      body: { code, viewerSeat, ...payload }
     });
+    // The stream may already have delivered a later turn or a fresh deal.
+    if (code !== state.room?.code || viewerSeat !== state.mySeat) return null;
+    if (updated.updatedAt < state.room.updatedAt) return null;
+    if (payload.type !== "reset" && updated.version < state.room.version) return null;
+    // Presence can change without incrementing the turn's version.
+    if (updated.version === state.room.version && updated.updatedAt === state.room.updatedAt &&
+        updated.turnSeat === state.room.turnSeat) return state.room;
+    return updated;
   } catch (error) {
-    if (!options.silent) {
+    if (error instanceof TypeError) {
+      if (!options.retry && source === state.events && state.isOnline) reconnectCurrentRoom();
+    } else if (!options.silent) {
       showToast(error.message);
     }
     return null;
@@ -718,9 +889,9 @@ async function copyRoomLink() {
   const url = roomShareUrl(code);
   try {
     await copyTextToClipboard(url);
-    showToast("Room link copied.");
+    showToast("Link copied");
   } catch (error) {
-    showToast(`Copy failed. Room code: ${code}`);
+    showToast(`Copy failed · ${code}`);
   }
 }
 
@@ -763,6 +934,11 @@ async function copyTextToClipboard(text) {
 }
 
 function scheduleAction(payload, options = {}) {
+  if (payload.type === "move-card") {
+    const card = playerForSeat(payload.seat)?.hand.find(item => item.id === payload.cardId);
+    state.layoutNumber = Math.max(state.layoutNumber, card?.layoutNumber || 0) + 1;
+    payload.layoutNumber = state.layoutNumber;
+  }
   setTimeout(() => {
     action(payload, options);
   }, 0);
@@ -787,16 +963,10 @@ function render() {
   const selfReplayView = replayOpen ? replayHandView(state.mySeat) : "knowledge";
   const opponentReplayView = replayOpen ? replayHandView(opponentSeat()) : "cards";
   updateRoomCodeLabel(state.room.code);
-  const isMyTurn = state.room.turnSeat === state.mySeat;
   gameView.dataset.replay = replayOpen ? "open" : "closed";
   gameView.dataset.replayAction = state.replay.actionAnimation ? "active" : "idle";
 
-  turnStatus.textContent = replayOpen ? replayStatusText() : turnStatusText(isMyTurn);
-  updateDeckRevealState(state.room);
-  setStatText(deckCount, tableRoom.deckCount);
-  setStatText(hintCount, `${tableRoom.hints}/${tableRoom.maxHints}`);
-  setStatText(bombCount, `${tableRoom.bombs}/${tableRoom.maxBombs}`);
-  updateActionButtons();
+  renderTableControls(tableRoom);
   renderReplayPanel();
   renderReplayHandButtons();
 
@@ -826,12 +996,7 @@ function renderActiveDragSafeState() {
 
   const tableRoom = tableDisplayRoom();
   updateRoomCodeLabel(state.room.code);
-  turnStatus.textContent = turnStatusText(state.room.turnSeat === state.mySeat);
-  updateDeckRevealState(state.room);
-  setStatText(deckCount, tableRoom.deckCount);
-  setStatText(hintCount, `${tableRoom.hints}/${tableRoom.maxHints}`);
-  setStatText(bombCount, `${tableRoom.bombs}/${tableRoom.maxBombs}`);
-  updateActionButtons();
+  renderTableControls(tableRoom);
 
   renderFireworks(tableRoom);
   if (state.activeDrag?.seat !== state.mySeat) {
@@ -846,20 +1011,54 @@ function renderActiveDragSafeState() {
   markSeenCards(tableRoom);
 }
 
+function setTurnLabel(label) {
+  if (turnStatus.textContent !== label) turnStatus.textContent = label;
+  turnStatus.setAttribute("aria-label", `${label}. Double tap to switch player`);
+}
+
+function renderTableControls(tableRoom) {
+  // Moves are legal as soon as the server accepts the preceding action.
+  // Keep the visual handoff on the card's clock, including during SSE echoes.
+  updateActionButtons();
+  if (state.liveActionAnimation) {
+    if (gameView.dataset.turn !== "moving") gameView.dataset.departure = gameView.dataset.turn;
+    gameView.dataset.turn = "moving";
+    return;
+  }
+  updateDeckRevealState(state.room);
+  const mine = state.room.turnSeat === state.mySeat;
+  setTurnLabel(replayIsOpen() ? replayStatusText() : turnStatusText(mine));
+  gameView.dataset.turn = state.room.status === "ended" ? "ended" : mine ? "mine" : "theirs";
+  renderTableStats(tableRoom);
+}
+
+function renderTableStats(tableRoom) {
+  setStatText(deckCount, tableRoom.deckCount);
+  setStatText(hintCount, `${tableRoom.hints}/${tableRoom.maxHints}`);
+  if (!state.replay.actionAnimation?.awaitingStrike) {
+    setStatText(bombCount, `${tableRoom.bombs}/${tableRoom.maxBombs}`);
+  }
+}
+
 function setStatText(element, value) {
   const text = String(value);
   const previousText = element.dataset.statText;
   if (previousText === text) return;
 
-  element.textContent = text;
-  element.dataset.statText = text;
-  if (previousText === undefined || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    return;
+  const [number, max] = text.split("/");
+  element.textContent = number;
+  if (max !== undefined) {
+    const limit = document.createElement("small");
+    limit.textContent = `/${max}`;
+    element.append(limit);
   }
+  element.dataset.statText = text;
+  if (previousText === undefined) return;
 
-  element.classList.remove("stat-changed");
-  element.getBoundingClientRect();
-  element.classList.add("stat-changed");
+  element.animate?.([
+    { opacity: .58, transform: "translateY(2px) scale(.94)" },
+    { opacity: 1, transform: "none" }
+  ], { duration: 215, easing: "ease-out" });
 }
 
 function tableDisplayRoom() {
@@ -873,23 +1072,32 @@ function replayIsOpen() {
   return Boolean(state.replay.isOpen && replayTimelineEvents().length);
 }
 
+// Replay snapshots are immutable. Scrubbing and hand lookups share one timeline.
+const replayTimelines = new WeakMap();
+
 function replayTimelineEvents() {
   const data = state.replay.data;
   if (!data) return [];
-
-  const actions = (data.actionEvents || [])
-    .filter((event) => event.type !== "end-game")
-    .map((event) => ({ ...event, timelineType: "action" }));
-  if (!state.replay.settings?.showLayoutCheckpoints) {
-    return actions;
+  let timelines = replayTimelines.get(data);
+  if (!timelines) {
+    const actions = (data.actionEvents || [])
+      .filter((event) => event.type !== "end-game")
+      .map((event) => ({ ...event, timelineType: "action" }));
+    timelines = { actions };
+    replayTimelines.set(data, timelines);
   }
-  const layouts = (data.layoutEvents || [])
-    .filter((event) => event.hands && event.table && event.knowledge)
-    .map((event) => ({ ...event, timelineType: "layout" }));
-  return [...actions, ...layouts].sort((a, b) => a.seq - b.seq);
+  if (!state.replay.settings?.showLayoutCheckpoints) return timelines.actions;
+  if (!timelines.combined) {
+    const layouts = (data.layoutEvents || [])
+      .filter((event) => event.hands && event.table && event.knowledge)
+      .map((event) => ({ ...event, timelineType: "layout" }));
+    timelines.combined = [...timelines.actions, ...layouts].sort((a, b) => a.seq - b.seq);
+  }
+  return timelines.combined;
 }
 
 function setReplayLayoutCheckpointsVisible(show, options = {}) {
+  if (replayIsOpen()) cancelReplayActionAnimation();
   const currentSeq = currentReplayEvent()?.seq ?? 0;
   state.replay.settings = {
     ...state.replay.settings,
@@ -952,15 +1160,43 @@ function replayStatusText() {
   const events = replayTimelineEvents();
   if (events.length === 0) return "Replay";
   const index = clamp(state.replay.index, 0, events.length - 1);
-  const moveNumber = events.slice(0, index + 1).filter((e) => e.timelineType === "action" && e.type !== "start").length;
-  const event = events[index];
-  if (event.type === "start") return "Replay · Start";
-  const suffix = event.timelineType === "layout" ? " · Layout" : "";
-  return `Replay · Move ${moveNumber}${suffix}`;
+  const step = events[index].timelineType === "layout" ? "Layout" : "Replay";
+  return `${step} ${index}/${events.length - 1}`;
+}
+
+function showResult() {
+  const room = state.room;
+  if (room?.status !== "ended" || resultSheet.open) return;
+  document.querySelector("#viewReplay").textContent = state.replay.failed ? "Retry replay" : "Replay";
+  const events = state.replay.data?.actionEvents || [];
+  const moves = events.filter((event) => event.type !== "start" && event.type !== "end-game");
+  const clues = moves.filter((event) => event.type === "give-clue").length;
+  const misses = moves.filter((event) => event.type === "play" && event.result?.type === "discard").length;
+  const titles = { perfect: "Perfect game", strikes: "Fuse blown", forfeit: "Game forfeited", deck: "Final score" };
+  document.querySelector("#resultTitle").textContent = titles[room.endReason] || "Final score";
+  document.querySelector("#finalScore").textContent = room.score;
+  document.querySelector("#maxScore").textContent = `/ ${room.maxScore}`;
+  document.querySelector("#resultStats").textContent = !state.replay.data ? "" : [
+    [moves.length, "move"], [clues, "clue"], [misses, "misplay"]
+  ].filter(([count]) => count > 0).map(([count, name]) => `${count} ${name}${count === 1 ? "" : "s"}`).join("  ·  ");
+  renderStacks(document.querySelector("#finalStacks"), room);
+  if (discardSheet.open) discardSheet.close();
+  closeSettingsPopover();
+  closeDeckReveal({ immediate: true });
+  resultSheet.dataset.outcome = room.endReason;
+  resultSheet.showModal();
 }
 
 function renderReplayPanel() {
   const isEnded = state.room.status === "ended";
+  if (isEnded && liveActionAnimationActive()) return;
+  const showFinal = isEnded && (replayIsOpen() || state.replay.failed);
+  finalLink.classList.toggle("hidden", !showFinal);
+  roomCodeLabel.classList.toggle("hidden", showFinal);
+  if (showFinal) {
+    finalLink.textContent = `${state.room.score}/${state.room.maxScore}`;
+    finalLink.setAttribute("aria-label", `Final score ${finalLink.textContent}`);
+  }
   selfControls.classList.toggle("replay-active", isEnded);
   replayPanel.classList.toggle("hidden", !isEnded);
   renderReplaySettingsControls();
@@ -977,14 +1213,13 @@ function renderReplayPanel() {
   replayCsvButton.disabled = !isEnded;
   replayTimeline.max = String(Math.max(0, events.length - 1));
   replayTimeline.value = String(index);
-  if (replayIsOpen()) {
-    turnStatus.textContent = replayStatusText();
-  }
+  if (replayIsOpen()) replayTimeline.setAttribute("aria-valuetext", replayStatusText());
 }
 
 function renderReplaySettingsControls() {
   const hasActiveRoom = Boolean(state.room && state.room.status !== "ended");
   const isEnded = state.room?.status === "ended";
+  document.querySelector("#restartLabel").textContent = isEnded ? "Rematch" : "Restart";
   forfeitButton.classList.toggle("hidden", !hasActiveRoom);
   forfeitButton.disabled = !hasActiveRoom;
   replayLayoutStepsSetting.classList.toggle("hidden", !isEnded);
@@ -1003,6 +1238,10 @@ function closeReplay(options = {}) {
 }
 
 function resetReplayState(options = {}) {
+  cancelReplayActionAnimation();
+  if (confirmSheet.open) confirmSheet.close("cancel");
+  if (resultSheet.open) resultSheet.close();
+  if (discardSheet.open) discardSheet.close();
   state.replay = {
     data: null,
     isOpen: false,
@@ -1026,10 +1265,12 @@ function liveActionAnimationActive() {
 
 function ensureReplayOpenAtLatest() {
   if (!state.room || state.room.status !== "ended") return;
-  if (state.replay.autoOpenedCode === state.room.code) return;
+  if (state.replay.isOpen || state.replay.autoOpenedCode === state.room.code) return;
 
   if (!state.replay.data) {
-    if (!state.replay.loading) {
+    if (state.replay.failed) {
+      if (!liveActionAnimationActive() && !state.replay.loading) showResult();
+    } else if (!state.replay.loading) {
       fetchReplay({ openAtLatest: true });
     }
     return;
@@ -1046,6 +1287,7 @@ function openReplayAtLatest(options = {}) {
   state.replay.isOpen = true;
   state.replay.index = Math.max(0, events.length - 1);
   state.replay.autoOpenedCode = state.room?.code || null;
+  if (options.showScore !== false) showResult();
   if (options.update !== false) {
     render();
   }
@@ -1053,30 +1295,37 @@ function openReplayAtLatest(options = {}) {
 
 async function fetchReplay(options = {}) {
   const requestedCode = state.room.code;
+  const replay = state.replay;
   state.replay.loading = true;
   renderReplayPanel();
   try {
     const response = await fetch(`/api/replay?code=${encodeURIComponent(requestedCode)}`);
     const payload = await response.json();
     if (state.room?.code !== requestedCode) return;
+    if (replay !== state.replay) return;
     if (!response.ok) {
       throw new Error(payload.error || "Replay unavailable.");
     }
-    state.replay.data = payload;
-    if (options.openAtLatest) {
+    replay.data = payload;
+    if (replay.failed) {
+      // The score was already presented while the replay was unavailable.
+      replay.failed = false;
+      openReplayAtLatest({ showScore: false });
+    } else if (options.openAtLatest) {
       ensureReplayOpenAtLatest();
       if (replayIsOpen()) {
         render();
       }
     }
   } catch (error) {
-    if (state.room?.code === requestedCode) {
-      showToast(error.message);
+    if (replay === state.replay && state.room?.code === requestedCode) {
+      replay.failed = true;
     }
   } finally {
-    if (state.room?.code === requestedCode) {
-      state.replay.loading = false;
+    if (replay === state.replay && state.room?.code === requestedCode) {
+      replay.loading = false;
       renderReplayPanel();
+      if (replay.failed) ensureReplayOpenAtLatest();
     }
   }
 }
@@ -1108,8 +1357,26 @@ function replayHandView(seat) {
   return state.replay.handViews?.[normalizedSeat] === "knowledge" ? "knowledge" : "cards";
 }
 
+const queuedFlips = new WeakSet();
+
 function toggleReplayHandView(seat) {
   const normalizedSeat = normalizeSeatOption(seat, state.mySeat);
+  const hand = normalizedSeat === state.mySeat ? selfHand : opponentHand;
+  const flipper = hand.querySelector(".replay-card-flipper");
+  const turn = flipper?.getAnimations?.().find(animation =>
+    animation.transitionProperty === "transform" && animation.playState === "running");
+  // Reversing an unfinished CSS transition shortens the rotation but not
+  // the side swap. Coalesce further taps until both are in sync again.
+  if (turn) {
+    if (!queuedFlips.delete(turn)) {
+      queuedFlips.add(turn);
+      turn.finished.then(() => {
+        if (queuedFlips.delete(turn) && flipper.isConnected && replayIsOpen()) toggleReplayHandView(seat);
+      }, () => queuedFlips.delete(turn));
+    }
+    return;
+  }
+  if (replayIsOpen()) cancelReplayActionAnimation();
   state.replay.handViews = {
     ...defaultReplayHandViews(),
     ...state.replay.handViews,
@@ -1128,10 +1395,10 @@ function renderReplayHandButtons() {
   opponentFlipButton.hidden = !show;
   if (!show) return;
 
-  selfFlipButton.textContent = "Flip";
-  opponentFlipButton.textContent = "Flip";
   selfFlipButton.title = replayHandView(state.mySeat) === "knowledge" ? "Show cards" : "Show knowledge";
   opponentFlipButton.title = replayHandView(opponentSeat()) === "knowledge" ? "Show cards" : "Show knowledge";
+  selfFlipButton.setAttribute("aria-label", `${selfFlipButton.title}, your hand`);
+  opponentFlipButton.setAttribute("aria-label", `${opponentFlipButton.title}, partner’s hand`);
 }
 
 function stepReplay(delta) {
@@ -1146,7 +1413,8 @@ function setReplayIndex(index, options = {}) {
     renderReplayPanel();
     return;
   }
-  const hadActionAnimation = Boolean(state.replay.actionAnimation);
+  cancelDiscardShifts();
+  const hadActionAnimation = Boolean(state.replay.actionAnimation || state.pendingDrawAnimation);
   cancelReplayActionAnimation();
   const plan = replayActionTransitionPlan(fromIndex, targetIndex);
   if (!hadActionAnimation && options.animateAction && animateReplayActionTransition(plan)) {
@@ -1181,9 +1449,6 @@ function replayActionTransitionPlan(fromIndex, targetIndex, events = replayTimel
 
 function animateReplayActionTransition(plan) {
   if (!plan) {
-    return false;
-  }
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     return false;
   }
   if (plan.direction === "reverse") {
@@ -1230,12 +1495,12 @@ function animateReplayActionForwardTransition(plan) {
     direction: plan.direction,
     cardId: plan.result.cardId,
     result: plan.result,
+    awaitingStrike: isMissedPlayResult(plan.result),
     drawCard: replacement,
     drawSeat: plan.result.actorSeat,
     overlay,
     ghost,
-    destElement: null,
-    timers: []
+    destElement: null
   };
   state.replay.actionAnimation = animation;
   state.replay.index = plan.targetIndex;
@@ -1249,6 +1514,7 @@ function animateReplayActionForwardTransition(plan) {
     ghost?.remove();
     overlay.remove();
     clearPendingDrawAnimation(snapshot.key);
+    renderTableControls(tableDisplayRoom());
     return true;
   }
   animation.destElement = destElement;
@@ -1256,31 +1522,11 @@ function animateReplayActionForwardTransition(plan) {
   if (ghost) {
     document.body.append(ghost);
   }
-  if (!path.deflectRect) {
-    overlay.classList.add("replay-transform-overlay");
-  }
   document.body.append(overlay);
-  primeActionOverlayTransition(overlay);
-
-  window.requestAnimationFrame(() => {
-    overlay.classList.add("is-revealed");
-  });
-
-  const revealDelay = snapshot.concealed ? REPLAY_ACTION_REVEAL_MS : 0;
-  const revealTimer = window.setTimeout(() => {
-    const moveDuration = moveActionResultOverlay(
-      overlay,
-      snapshot.startRect,
-      path,
-      REPLAY_ACTION_ANIMATION_TIMINGS,
-      animation.timers
-    );
-    const finishTimer = window.setTimeout(() => {
-      finishReplayActionFlight(snapshot.key);
-    }, moveDuration + REPLAY_ACTION_ANIMATION_TIMINGS.settle);
-    animation.timers.push(finishTimer);
-  }, revealDelay);
-  animation.timers.push(revealTimer);
+  revealActionOverlay(overlay, snapshot.concealed);
+  const motion = moveActionResultOverlay(overlay, snapshot.startRect, path, () => finishReplayActionFlight(snapshot.key),
+    REPLAY_ACTION_ANIMATION_TIMINGS);
+  if (path.deflectRect && motion) trackMissContact(animation, motion, REPLAY_ACTION_ANIMATION_TIMINGS);
   return true;
 }
 
@@ -1293,6 +1539,8 @@ function createFireworkGhost(result) {
   const previousRank = tableDisplayRoom()?.fireworks?.[result.card.color] || 0;
   const ghost = document.createElement("div");
   ghost.className = "firework-ghost firework-card-slot";
+  ghost.dataset.fireworkColor = result.card.color;
+  ghost.style.setProperty("--edges", Math.max(0, previousRank - 1));
   ghost.style.left = `${rect.left}px`;
   ghost.style.top = `${rect.top}px`;
   ghost.style.width = `${rect.width}px`;
@@ -1311,8 +1559,8 @@ function createFireworkGhost(result) {
 }
 
 function animateReplayActionReverseTransition(plan) {
-  const sourceRect = actionResultTargetRect(plan.result);
-  if (!sourceRect) {
+  const path = actionResultPath(plan.result);
+  if (!path) {
     return false;
   }
   const shouldConcealAtHand = replayReverseTargetConcealed(plan);
@@ -1324,12 +1572,12 @@ function animateReplayActionReverseTransition(plan) {
     direction: plan.direction,
     cardId: plan.result.cardId,
     result: plan.result,
+    awaitingStrike: Boolean(path.deflectRect),
     drawCard: null,
     drawSeat: null,
     overlay: null,
     ghost: null,
-    destElement: null,
-    timers: []
+    destElement: null
   };
   state.replay.actionAnimation = animation;
   state.replay.index = plan.targetIndex;
@@ -1345,12 +1593,13 @@ function animateReplayActionReverseTransition(plan) {
   if (!targetRect || targetRect.width <= 0 || targetRect.height <= 0) {
     state.replay.actionAnimation = null;
     gameView.dataset.replayAction = "idle";
+    renderTableControls(tableDisplayRoom());
     return true;
   }
   animation.destElement = destElement;
   destElement.classList.add("replay-action-source-hidden");
 
-  const startRect = replayReverseStartRect(sourceRect, targetRect);
+  const startRect = replayReverseStartRect(path.targetRect, targetRect);
   const snapshot = {
     key: animation.key,
     result: plan.result,
@@ -1362,26 +1611,13 @@ function animateReplayActionReverseTransition(plan) {
       ? replayActionOverlayKnowledgeGrid(plan, replayTimelineEvents()[plan.targetIndex])
       : null
   });
-  overlay.classList.add("replay-action-overlay", "replay-transform-overlay");
-  placeReplayReverseActionOverlay(overlay, startRect);
+  overlay.classList.add("replay-action-overlay");
   document.body.append(overlay);
-  primeActionOverlayTransition(overlay);
   animation.overlay = overlay;
-
-  window.requestAnimationFrame(() => {
-    moveReplayReverseActionOverlay(overlay, startRect, targetRect, REPLAY_ACTION_MOVE_MS);
-    if (shouldConcealAtHand) {
-      const concealTimer = window.setTimeout(() => {
-        overlay.classList.remove("is-revealed");
-      }, replayReverseConcealDelay());
-      animation.timers.push(concealTimer);
-    }
-  });
-
-  const finishTimer = window.setTimeout(() => {
-    finishReplayActionFlight(animation.key);
-  }, replayReverseFinishDelay(shouldConcealAtHand));
-  animation.timers.push(finishTimer);
+  const duration = actionFlightDuration(path, REPLAY_ACTION_ANIMATION_TIMINGS);
+  const motion = moveReplayReverseActionOverlay(overlay, startRect, targetRect, duration, path,
+    shouldConcealAtHand, () => finishReplayActionFlight(animation.key));
+  if (path.deflectRect && motion) trackMissContact(animation, motion, REPLAY_ACTION_ANIMATION_TIMINGS);
   return true;
 }
 
@@ -1408,65 +1644,41 @@ function replayReverseTargetConcealed(plan) {
   return !cardHasDetails(card) || replayHandView(seat) === "knowledge";
 }
 
-function replayReverseConcealDelay() {
-  return Math.max(0, REPLAY_ACTION_MOVE_MS - REPLAY_ACTION_REVEAL_MS);
-}
-
-function replayReverseFinishDelay(shouldConcealAtHand) {
-  const moveDoneAt = REPLAY_ACTION_MOVE_MS;
-  const flipDoneAt = shouldConcealAtHand ? replayReverseConcealDelay() + REPLAY_ACTION_FLIP_MS : 0;
-  return Math.max(moveDoneAt, flipDoneAt) + REPLAY_ACTION_ANIMATION_TIMINGS.settle;
-}
-
 function replayReverseStartRect(sourceRect, targetRect) {
   return {
-    left: sourceRect.left + sourceRect.width / 2 - targetRect.width / 2,
-    top: sourceRect.top + sourceRect.height / 2 - targetRect.height / 2,
-    width: targetRect.width,
-    height: targetRect.height,
-    rotation: Number(sourceRect.rotation) || 0,
-    scale: replayReverseStartScale(sourceRect, targetRect)
+    ...centeredRect(sourceRect, targetRect.width, targetRect.height),
+    scale: actionOverlayTargetScale(targetRect, sourceRect)
   };
 }
 
-function replayReverseStartScale(sourceRect, targetRect) {
-  return clamp(sourceRect.height / targetRect.height, 0.28, 1);
-}
-
-function placeReplayReverseActionOverlay(overlay, rect) {
-  overlay.style.left = `${rect.left}px`;
-  overlay.style.top = `${rect.top}px`;
-  overlay.style.width = `${rect.width}px`;
-  overlay.style.height = `${rect.height}px`;
-  overlay.style.transform = actionOverlayTransform({ x: 0, y: 0, rotation: rect.rotation, scale: rect.scale });
-}
-
-function moveReplayReverseActionOverlay(overlay, startRect, targetRect, durationMs) {
-  overlay.style.transitionDuration = `${durationMs}ms`;
-  overlay.style.transform = actionOverlayTransform({
-    x: targetRect.left - startRect.left,
-    y: targetRect.top - startRect.top,
-    rotation: Number(targetRect.rotation) || 0,
-    scale: 1
-  });
-  overlay.classList.add("is-moving");
-}
-
-function primeActionOverlayTransition(overlay) {
-  overlay.getBoundingClientRect();
+function moveReplayReverseActionOverlay(overlay, startRect, targetRect, duration, path, conceal, onLand) {
+  // Reverse the exact forward trajectory, including the attempted stack on a miss.
+  if (conceal) {
+    const flipper = overlay.firstElementChild;
+    const delay = duration - REPLAY_ACTION_FLIP_MS;
+    flipper.animate?.([
+      { transform: "rotateY(180deg)" }, { transform: "rotateY(0deg)" }
+    ], {
+      duration: REPLAY_ACTION_FLIP_MS, delay, fill: "forwards", easing: "cubic-bezier(.38,.04,.62,.96)"
+    });
+    const edge = { duration: 0, delay: delay + REPLAY_ACTION_FLIP_MS / 2, fill: "forwards" };
+    flipper.firstElementChild.animate?.([{ opacity: 1 }], edge);
+    flipper.lastElementChild.animate?.([{ opacity: 0 }], edge);
+  }
+  return moveActionResultOverlay(overlay, targetRect, { ...path, targetRect: startRect }, onLand,
+    REPLAY_ACTION_ANIMATION_TIMINGS, startRect);
 }
 
 function finishReplayActionFlight(key) {
   const animation = state.replay.actionAnimation;
   if (!animation || animation.key !== key) return;
-  for (const timer of animation.timers) {
-    window.clearTimeout(timer);
-  }
   state.replay.actionAnimation = null;
   animation.overlay?.remove();
   animation.ghost?.remove();
   unhideReplayActionDestination(animation.destElement);
   gameView.dataset.replayAction = "idle";
+  if (animation.awaitingStrike && state.room) renderTableControls(tableDisplayRoom());
+  if (animation.result.type === "firework" && state.room) renderDiscard(tableDisplayRoom(), true);
   if (animation.drawCard && state.room) {
     animateReplayReplacementDraw(animation.key, animation.drawSeat, animation.drawCard);
   }
@@ -1474,61 +1686,21 @@ function finishReplayActionFlight(key) {
 
 function cancelReplayActionAnimation() {
   const animation = state.replay.actionAnimation;
-  if (!animation) return;
-  for (const timer of animation.timers) {
-    window.clearTimeout(timer);
+  if (state.pendingDrawAnimation && replayIsOpen()) {
+    clearPendingDrawAnimation(state.pendingDrawAnimation.key, { update: false });
   }
+  if (!animation) return;
   state.replay.actionAnimation = null;
   animation.overlay?.remove();
   animation.ghost?.remove();
   animation.destElement?.classList.remove("replay-action-source-hidden");
   gameView.dataset.replayAction = "idle";
-  if (animation.drawCard) {
-    clearPendingDrawAnimation(animation.key, { update: false });
-  }
 }
 
 function unhideReplayActionDestination(element) {
   if (!element) return;
   element.classList.remove("replay-action-source-hidden");
-  // Restart the last-action ring so it enters as the card lands, not while hidden.
-  if (element.classList.contains("last-result-highlight")) {
-    element.classList.remove("last-result-highlight");
-    element.getBoundingClientRect();
-    element.classList.add("last-result-highlight");
-  }
-}
-
-function fadeRetiredResultHighlight(previousRoom, nextRoom) {
-  if (!previousRoom?.lastResult) return;
-  if (resultIdentity(previousRoom.lastResult) === resultIdentity(nextRoom?.lastResult)) return;
-
-  document.querySelectorAll(".last-result-highlight").forEach((element) => {
-    createResultHighlightFade(element);
-  });
-}
-
-function createResultHighlightFade(element) {
-  const rect = element.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-
-  const styles = window.getComputedStyle(element);
-  const offset = cssPixels(styles.getPropertyValue("--result-highlight-offset"), 2);
-  const width = cssPixels(styles.getPropertyValue("--result-highlight-width"), 2);
-  const radius = cssPixels(styles.getPropertyValue("--result-highlight-radius"), 6);
-  const fade = document.createElement("div");
-  fade.className = "result-highlight-fade";
-  fade.style.left = `${rect.left - offset}px`;
-  fade.style.top = `${rect.top - offset}px`;
-  fade.style.width = `${rect.width + offset * 2}px`;
-  fade.style.height = `${rect.height + offset * 2}px`;
-  fade.style.border = `${width}px solid var(--own-selection-ring)`;
-  fade.style.borderRadius = `${radius + offset}px`;
-  fade.addEventListener("animationend", () => {
-    fade.remove();
-  }, { once: true });
-  document.body.append(fade);
-  return fade;
+  if (element.classList.contains("last-result-highlight")) element.classList.add("landed");
 }
 
 function resultIdentity(result) {
@@ -1543,40 +1715,45 @@ function resultIdentity(result) {
 }
 
 function renderFireworks(room) {
-  const colors = Array.isArray(room.colors) && room.colors.length > 0 ? room.colors : COLORS;
   const renderKey = fireworkRenderKey(room);
   if (renderKey === state.fireworkRenderKey) return;
   state.fireworkRenderKey = renderKey;
 
-  fireworks.replaceChildren(
-    ...colors.map((color) => {
-      const tile = document.createElement("div");
+  renderStacks(fireworks, room);
+}
+
+function renderStacks(container, room) {
+  const colors = room.colors || COLORS;
+  colors.forEach((color, index) => {
+    const value = room.fireworks[color.id] || 0;
+    const isLastFirework = container === fireworks && room.lastResult?.type === "firework" && room.lastResult.color === color.id;
+    const tile = container.children[index] || document.createElement("div");
+    if (!tile.parentElement) {
       tile.className = "firework";
-      const value = room.fireworks[color.id] || 0;
-      const isLastFirework = room.lastResult?.type === "firework" && room.lastResult.color === color.id;
+      tile.setAttribute("role", "img");
+      tile.style.setProperty("--deal-delay", `${130 + index * 36}ms`);
+      container.append(tile);
+    }
+    // Preserve every unchanged card, including any landing animation in progress.
+    if (tile.firstElementChild?.dataset.fireworkColor !== color.id || tile.dataset.rank !== String(value)) {
+      tile.dataset.rank = String(value);
       tile.classList.toggle("empty-firework", value === 0);
-      tile.setAttribute("aria-label", `${color.label} firework ${value}`);
       tile.title = color.label;
 
-      const cardSlot = document.createElement("div");
-      cardSlot.className = "firework-card-slot";
-      cardSlot.dataset.fireworkColor = color.id;
-      cardSlot.classList.toggle("last-result-highlight", isLastFirework);
-      if (value > 0) {
-        const card = document.createElement("div");
-        card.className = "firework-card";
-        card.append(createCardFace({ color: color.id, rank: value }, { revealImmediately: true }));
-        cardSlot.append(card);
-      } else {
-        const emptyCard = document.createElement("div");
-        emptyCard.className = "firework-empty-card";
-        cardSlot.append(emptyCard);
-      }
-
-      tile.replaceChildren(cardSlot);
-      return tile;
-    })
-  );
+      const slot = document.createElement("div");
+      slot.className = "firework-card-slot";
+      slot.dataset.fireworkColor = color.id;
+      slot.style.setProperty("--edges", Math.max(0, value - 1));
+      const card = document.createElement("div");
+      card.className = value ? "firework-card" : "firework-empty-card";
+      if (value) card.append(createCardFace({ color: color.id, rank: value }, { revealImmediately: true }));
+      slot.append(card);
+      tile.replaceChildren(slot);
+    }
+    tile.setAttribute("aria-label", `${color.label} firework ${value}${isLastFirework ? ", last play" : ""}`);
+    tile.firstElementChild.classList.toggle("last-result-highlight", isLastFirework);
+  });
+  while (container.children.length > colors.length) container.lastElementChild.remove();
 }
 
 function fireworkRenderKey(room) {
@@ -1597,9 +1774,10 @@ function renderHand(surface, player, options) {
     return;
   }
 
-  const previousLayouts = previousLayoutsByCardId(surface);
   const existingElements = elementsByCardId(surface);
-  const surfaceSize = surfaceSizeFor(surface);
+  const layouts = [];
+  const canAnimateLayout = options.animateLayout === true && (options.replay || player.seat !== state.mySeat);
+  const followPartner = canAnimateLayout && !options.replay;
   const replaySelection = options.replay ? replayClueSelectionForSeat(player.seat) : null;
   const cards = player.hand.map((card, index) => {
     const existingElement = existingElements.get(card.id);
@@ -1608,27 +1786,25 @@ function renderHand(surface, player, options) {
     const isReplayClued = Boolean(replaySelection?.cardIds.includes(card.id));
     const isLocallySelected = selectedCardIds(player.seat).includes(card.id);
     const isPeerSelected = peerSelectedCardIds(player.seat).includes(card.id);
-    const isOwnSelected = options.replay
-      ? player.seat === state.mySeat && isReplayClued
-      : player.seat === state.mySeat && isLocallySelected && canArrangeOwnCards();
+    // A replay clue is a clue on either hand. Only live, local choices lift a card.
+    const isOwnSelected = !options.replay && player.seat === state.mySeat && isLocallySelected && canArrangeOwnCards();
     const isOtherSelected = options.replay
-      ? player.seat !== state.mySeat && isReplayClued
+      ? isReplayClued
       : (player.seat !== state.mySeat && isLocallySelected && canSelectOpponentCards()) || isPeerSelected;
-    const isSelected = isOwnSelected || isOtherSelected;
     const isPendingDraw = isPendingDrawCard(player.seat, card.id);
     const localLayout = !options.replay && player.seat === state.mySeat ? state.localLayouts[card.id] : null;
     const targetLayout = normalizeLayout(localLayout || card.layout || fallbackLayout(index));
-    const knowledgeGrid = options.replay && visualMode === "back"
-      ? renderKnowledgeGrid(card, replayKnowledgeForCard(card.id, options.knowledgeSeat))
+    const knowledge = options.replay && visualMode === "back"
+      ? replayKnowledgeForCard(card.id, options.knowledgeSeat)
       : null;
-    const previousLayout = previousLayouts.get(card.id);
-    const isOwnLayoutAnimating = player.seat === state.mySeat && Boolean(state.layoutAnimationCardIds[card.id]);
-    const canAnimateLayout = options.animateLayout === true && (options.replay || player.seat !== state.mySeat);
-    const shouldAnimateLayout = canAnimateLayout && previousLayout && !layoutsEqual(previousLayout, targetLayout);
+    layouts.push(targetLayout);
     const suppressNewCard = options.replay || state.replay.suppressedEnterCardIds?.includes(card.id);
     if (!existingElement) {
       element.className = "table-card";
     } else {
+      // New cards must be measurable at their final position for a returning flight.
+      const isOwnLayoutAnimating = player.seat === state.mySeat && Boolean(state.layoutAnimationCardIds[card.id]);
+      element.classList.toggle("layout-animating", (canAnimateLayout && options.replay) || isOwnLayoutAnimating);
       element.classList.remove("concealed-card", "visible-card", "color-undefined");
       COLORS.forEach((color) => element.classList.remove(`color-${color.id}`));
     }
@@ -1636,42 +1812,55 @@ function renderHand(surface, player, options) {
     if (visualMode === "face") {
       element.classList.add(`color-${card.color}`);
     }
-    syncCardSelectionClasses(element, isOwnSelected, isOtherSelected);
-    element.classList.toggle("layout-animating", canAnimateLayout || isOwnLayoutAnimating);
-    element.classList.toggle("draw-pending", isPendingDraw);
     element.dataset.seat = player.seat;
     element.dataset.cardId = card.id;
+    const position = index + 1;
+    const accessibleName = visualMode === "face"
+      ? `${colorLabel(card.color)} ${card.rank}`
+      : knowledge ? `Possible colors ${knowledge.colors.join(", ")}. Ranks ${knowledge.ranks.join(", ")}` : "Hidden card";
+    element.setAttribute("aria-label", `${position}. ${accessibleName}`);
+    element.setAttribute("role", options.replay ? "img" : "button");
+    const selectable = !options.replay && (options.movable || canSelectOpponentCards());
+    element.tabIndex = selectable && !isPendingDraw ? 0 : -1;
     if (options.replay) {
-      syncReplayCardVisual(element, card, visualMode, knowledgeGrid);
+      element.removeAttribute("aria-disabled");
+      element.removeAttribute("aria-pressed");
     } else {
-      syncCardVisual(element, card, visualMode, knowledgeGrid);
+      element.setAttribute("aria-disabled", String(element.tabIndex < 0));
     }
-    element.style.zIndex = String(10 + index + (isSelected ? 100 : 0));
+    syncCardSelectionClasses(element, index, isOwnSelected, isOtherSelected, options.replay);
+    element.classList.toggle("draw-pending", isPendingDraw);
+    if (options.replay) {
+      syncReplayCardVisual(element, card, visualMode, knowledge);
+    } else {
+      syncCardVisual(element, card, visualMode);
+    }
     element.classList.toggle("new-card", !suppressNewCard && !isPendingDraw && !existingElement && state.hasRenderedRoom && !state.seenCardIds.has(card.id));
-    if (shouldAnimateLayout && existingElement) {
-      applyLayout(element, targetLayout, surfaceSize);
-    } else if (shouldAnimateLayout) {
-      applyLayout(element, previousLayout, surfaceSize);
-      if (previousLayout.transform && previousLayout.transform !== "none") {
-        element.style.transform = previousLayout.transform;
-      }
-      requestAnimationFrame(() => {
-        applyLayout(element, targetLayout, surfaceSize);
-      });
-    } else {
-      applyLayout(element, targetLayout, surfaceSize);
-    }
-
     if (!existingElement) {
+      if (!options.replay && !state.hasRenderedRoom) {
+        element.style.setProperty("--deal-delay", `${index * 26}ms`);
+        element.classList.add("dealing");
+        element.addEventListener("animationend", () => element.classList.remove("dealing"), { once: true });
+      }
       bindCardPointer(element, surface, player, card, options);
     }
     return element;
   });
 
+  // Measure once after insertion so a fresh draw has real card dimensions.
   syncHandChildren(surface, cards);
+  const size = surfaceSizeFor(surface);
+  cards.forEach((card, index) => {
+    if (followPartner && card.dataset.layoutX !== undefined) {
+      followPartnerCard(card, layouts[index], size);
+    } else {
+      partnerMotions.delete(card);
+      applyLayout(card, layouts[index], size);
+    }
+  });
 }
 
-function syncCardVisual(element, card, visualMode, knowledgeGrid = null) {
+function syncCardVisual(element, card, visualMode) {
   const nextColor = visualMode === "face" ? card.color : "";
   const nextRank = visualMode === "face" ? String(card.rank) : "";
   const needsVisual =
@@ -1683,13 +1872,11 @@ function syncCardVisual(element, card, visualMode, knowledgeGrid = null) {
 
   element.classList.remove("is-revealed");
   if (needsVisual) {
-    element.replaceChildren(visualMode === "face" ? createCardFace(card) : createCardBack());
-  }
-
-  const wrapper = element.firstElementChild;
-  wrapper?.querySelector(".knowledge-grid")?.remove();
-  if (knowledgeGrid && wrapper) {
-    wrapper.append(knowledgeGrid);
+    const target = document.createElement("span");
+    target.className = "clue-mark";
+    const choice = document.createElement("span");
+    choice.className = "choice-mark";
+    element.replaceChildren(visualMode === "face" ? createCardFace(card) : createCardBack(), target, choice);
   }
 
   element.dataset.visualMode = visualMode;
@@ -1698,7 +1885,7 @@ function syncCardVisual(element, card, visualMode, knowledgeGrid = null) {
   element.dataset.replayCardVisual = "false";
 }
 
-function syncReplayCardVisual(element, card, visualMode, knowledgeGrid = null) {
+function syncReplayCardVisual(element, card, visualMode, knowledge) {
   const needsVisual =
     element.dataset.replayCardVisual !== "true" ||
     element.dataset.cardColor !== card.color ||
@@ -1709,8 +1896,11 @@ function syncReplayCardVisual(element, card, visualMode, knowledgeGrid = null) {
     element.replaceChildren(createReplayCardVisual(card));
   }
 
-  const backWrapper = element.querySelector(".action-card-back-side .card-back");
-  syncReplayKnowledgeGrid(backWrapper, card, knowledgeGrid);
+  // Keep the current deductions on the back through the whole flip.
+  if (visualMode === "back") {
+    const back = element.querySelector(".action-card-back-side .card-back");
+    if (back) syncReplayKnowledgeGrid(back, card, knowledge);
+  }
 
   element.classList.toggle("is-revealed", visualMode === "face");
   element.dataset.visualMode = visualMode;
@@ -1719,26 +1909,25 @@ function syncReplayCardVisual(element, card, visualMode, knowledgeGrid = null) {
   element.dataset.replayCardVisual = "true";
 }
 
-function syncReplayKnowledgeGrid(backWrapper, card, knowledgeGrid) {
-  if (!backWrapper) return;
-  const existingGrid = backWrapper.querySelector(".knowledge-grid");
-  if (!knowledgeGrid) {
-    existingGrid?.remove();
-    return;
+function syncReplayKnowledgeGrid(back, card, knowledge) {
+  const grid = back.querySelector(".knowledge-grid");
+  if (!knowledge) {
+    grid?.remove();
+  } else if (!grid) {
+    back.append(renderKnowledgeGrid(card, knowledge));
+  } else {
+    updateKnowledgeDots(grid, knowledge);
   }
-  if (!existingGrid || existingGrid.dataset.cardId !== card.id) {
-    existingGrid?.remove();
-    backWrapper.append(knowledgeGrid);
-    return;
-  }
-  syncKnowledgeStates(existingGrid, knowledgeGrid);
 }
 
-function syncKnowledgeStates(existingGrid, nextGrid) {
-  for (const nextDot of nextGrid.querySelectorAll("[data-knowledge-key]")) {
-    const existingDot = existingGrid.querySelector(`[data-knowledge-key="${nextDot.dataset.knowledgeKey}"]`);
-    if (existingDot) {
-      existingDot.dataset.state = nextDot.dataset.state;
+function updateKnowledgeDots(grid, knowledge) {
+  // A slider step usually changes only a few of the existing marks.
+  for (const strip of grid.children) {
+    for (const dot of strip.children) {
+      const [kind, value] = dot.dataset.knowledgeKey.split(":");
+      const possible = kind === "rank" ? knowledge.ranks?.includes(Number(value)) : knowledge.colors?.includes(value);
+      const next = possible ? "possible" : "excluded";
+      if (dot.dataset.state !== next) dot.dataset.state = next;
     }
   }
 }
@@ -1773,7 +1962,6 @@ function renderKnowledgeGrid(card, knowledge) {
     const dot = document.createElement("span");
     dot.className = `knowledge-dot knowledge-color-dot color-${color.id}`;
     dot.dataset.knowledgeKey = `color:${color.id}`;
-    dot.dataset.state = knowledge.colors?.includes(color.id) ? "possible" : "excluded";
     dot.title = color.label;
     colorStrip.append(dot);
   }
@@ -1784,13 +1972,13 @@ function renderKnowledgeGrid(card, knowledge) {
     const dot = document.createElement("span");
     dot.className = "knowledge-dot knowledge-rank-dot";
     dot.dataset.knowledgeKey = `rank:${rank}`;
-    dot.dataset.state = knowledge.ranks?.includes(rank) ? "possible" : "excluded";
     dot.textContent = String(rank);
     rankStrip.append(dot);
   }
 
   grid.append(colorStrip, rankStrip);
   grid.dataset.cardId = card.id;
+  updateKnowledgeDots(grid, knowledge);
   return grid;
 }
 
@@ -1828,10 +2016,10 @@ function createCardBack(options = {}) {
   const image = document.createElement("img");
   image.className = "card-back-art";
   image.alt = "";
-  image.decoding = "async";
+  image.decoding = "sync";
   image.loading = "eager";
-  revealCardImageWhenReady(wrapper, image);
   image.src = cardBackAssetPath();
+  revealCardImageWhenReady(wrapper, image);
   wrapper.append(image);
   return wrapper;
 }
@@ -1846,24 +2034,24 @@ function createCardFace(card, options = {}) {
   const image = document.createElement("img");
   image.className = "card-art";
   image.alt = "";
-  image.decoding = "async";
+  image.decoding = "sync";
   image.loading = "eager";
-  revealCardImageWhenReady(wrapper, image);
   image.src = cardAssetPath(card);
+  revealCardImageWhenReady(wrapper, image);
 
   wrapper.append(image);
   return wrapper;
 }
 
 function revealCardImageWhenReady(wrapper, image) {
-  const reveal = () => wrapper.classList.add("asset-loaded");
-  image.addEventListener("load", reveal, { once: true });
   image.addEventListener("error", () => image.remove(), { once: true });
-  requestAnimationFrame(() => {
-    if (image.complete && image.naturalWidth > 0) {
-      reveal();
-    }
-  });
+  if (wrapper.classList.contains("asset-loaded")) return;
+  if (image.complete && image.naturalWidth > 0) {
+    wrapper.classList.add("asset-loaded");
+  } else {
+    image.fetchPriority = "high";
+    image.addEventListener("load", () => wrapper.classList.add("asset-loaded"), { once: true });
+  }
 }
 
 function cardAssetPath(card) {
@@ -1874,15 +2062,40 @@ function cardBackAssetPath() {
   return "assets/cards/back.webp";
 }
 
+// A second contact cancels the drag. Neither finger of a pinch should
+// change the fan angle or move a neighboring card.
+selfHand.addEventListener("pointerdown", (event) => {
+  if (!state.activeDrag || event.pointerType !== "touch") return;
+  event.stopPropagation();
+  event.preventDefault();
+  state.activeDrag.cancel?.();
+}, true);
+
 function bindCardPointer(element, surface, player, card, options) {
   let gesture = null;
+  const activate = () => {
+    if (element.tabIndex < 0 || replayIsOpen()) return;
+    if (player.seat === state.mySeat && selectedCardIds(player.seat).includes(card.id)) {
+      clearOwnChoice();
+    } else {
+      selectCard(player.seat, card.id, { multi: player.seat !== state.mySeat });
+    }
+  };
+  element.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    if (!event.repeat) activate();
+  });
+  element.addEventListener("click", (event) => {
+    // Assistive technology can dispatch a click without a pointer sequence.
+    if (event.detail === 0) activate();
+  });
 
   element.addEventListener("pointerdown", (event) => {
+    if (event.isPrimary === false || state.activeDrag || !canArrangeOwnCards()) return;
+    const alreadySelected = selectedCardIds(player.seat).includes(card.id);
     if (options.concealed) {
-      const joiningGesture = gesture && state.activeDrag?.seat === player.seat && state.activeDrag?.cardId === card.id;
-      if (!joiningGesture) {
-        selectCard(player.seat, card.id);
-      }
+      selectCard(player.seat, card.id);
     } else {
       if (!canSelectOpponentCards()) return;
       selectCard(player.seat, card.id, { multi: true });
@@ -1895,20 +2108,15 @@ function bindCardPointer(element, surface, player, card, options) {
 
     event.preventDefault();
     element.setPointerCapture(event.pointerId);
-    if (!gesture) {
-      gesture = startCardGesture(event);
-      state.activeDrag = { seat: player.seat, cardId: card.id };
-      element.classList.remove("layout-animating");
-      element.addEventListener("pointermove", onPointerMove);
-      element.addEventListener("pointerup", onPointerUp);
-      element.addEventListener("pointercancel", onPointerCancel);
-    }
-
-    gesture.pointers.set(event.pointerId, pointerSnapshot(event));
-    resetGestureBaseline();
-    if (manualRotationEnabled() && event.altKey && gesture.pointers.size === 1) {
-      gesture.optionRotating = true;
-    }
+    gesture = startCardGesture(event);
+    // Wait until release to distinguish a second tap from a re-grip.
+    gesture.clearOnTap = alreadySelected;
+    clearLayoutAnimation(card.id);
+    state.activeDrag = { seat: player.seat, cardId: card.id, cancel: () => finishGesture(false) };
+    element.classList.remove("layout-animating");
+    element.addEventListener("pointermove", onPointerMove);
+    element.addEventListener("pointerup", onPointerUp);
+    element.addEventListener("pointercancel", onPointerCancel);
   });
 
   function startCardGesture(event) {
@@ -1916,26 +2124,15 @@ function bindCardPointer(element, surface, player, card, options) {
     const layout = normalizeLayout(state.localLayouts[card.id] || card.layout);
     return {
       rect,
-      surfaceSize: { width: rect.width, height: rect.height },
-      pointers: new Map([[event.pointerId, pointerSnapshot(event)]]),
+      surfaceSize: { width: rect.width, height: rect.height, cardWidth: element.offsetWidth, cardHeight: element.offsetHeight },
+      pointerId: event.pointerId,
       moveStart: pointerSnapshot(event),
-      optionRotationStart: null,
-      optionRotating: false,
-      initialLayout: layout,
+      tracking: false,
       layout,
       latestLayout: layout,
       moved: false,
       lastSyncAt: 0
     };
-  }
-
-  function resetGestureBaseline() {
-    if (!gesture) return;
-    const pointers = [...gesture.pointers.values()];
-    gesture.layout = normalizeLayout(gesture.latestLayout);
-    gesture.moveStart = pointers[0] || null;
-    gesture.optionRotationStart = optionRotationStartFor(pointers[0], gesture.layout, gesture.rect);
-    gesture.optionRotating = false;
   }
 
   function sendMove(force) {
@@ -1952,65 +2149,50 @@ function bindCardPointer(element, surface, player, card, options) {
   }
 
   function onPointerMove(moveEvent) {
-    if (!gesture || !gesture.pointers.has(moveEvent.pointerId)) return;
+    if (gesture?.pointerId !== moveEvent.pointerId) return;
     moveEvent.preventDefault();
-    gesture.pointers.set(moveEvent.pointerId, pointerSnapshot(moveEvent));
 
-    const pointers = [...gesture.pointers.values()];
-    if (pointers.length === 1 && gesture.moveStart) {
-      if (manualRotationEnabled() && moveEvent.altKey) {
-        if (!gesture.optionRotating || !gesture.optionRotationStart) {
-          gesture.layout = normalizeLayout(gesture.latestLayout);
-          gesture.optionRotationStart = optionRotationStartFor(pointers[0], gesture.layout, gesture.rect);
-          gesture.optionRotating = true;
-        }
-        const delta = angleDelta(pointerAngle(gesture.optionRotationStart.center, pointers[0]), gesture.optionRotationStart.angle);
-        updateGestureLayout({
-          ...gesture.optionRotationStart.layout,
-          rotation: gesture.optionRotationStart.layout.rotation + delta
-        });
-        return;
-      }
-
-      if (gesture.optionRotating) {
-        gesture.layout = normalizeLayout(gesture.latestLayout);
-        gesture.moveStart = pointers[0];
-        gesture.optionRotating = false;
-      }
-
-      const dx = ((pointers[0].x - gesture.moveStart.x) / gesture.rect.width) * 100;
-      const dy = ((pointers[0].y - gesture.moveStart.y) / gesture.rect.height) * 100;
-      updateGestureLayout({
-        x: gesture.layout.x + dx,
-        y: gesture.layout.y + dy,
-        rotation: gesture.layout.rotation
-      });
-    }
-  }
-
-  function updateGestureLayout(layout) {
-    if (!gesture) return;
-    gesture.latestLayout = normalizeDragLayout(layout);
+    // Ignore tap drift, then catch up to the fingertip without a jump.
+    const offsetX = moveEvent.clientX - gesture.moveStart.x;
+    const offsetY = moveEvent.clientY - gesture.moveStart.y;
+    const distance = Math.hypot(offsetX, offsetY);
+    if (!gesture.moved && distance < 4) return;
+    if (distance >= 14) gesture.tracking = true;
+    const gain = gesture.tracking ? 1 : 1 - clamp((14 - distance) / 10, 0, 1) ** 2;
+    gesture.latestLayout = normalizeDragLayout({
+      x: gesture.layout.x + offsetX * gain * 100 / gesture.rect.width,
+      y: gesture.layout.y + offsetY * gain * 100 / gesture.rect.height,
+      rotation: gesture.layout.rotation
+    }, gesture.layout);
     gesture.moved = true;
     applyCardLayoutUpdate(surface, card, gesture.latestLayout, gesture.surfaceSize);
+    if (manualRotationEnabled()) setRotationWheelAngle(gesture.latestLayout.rotation);
     sendMove(false);
     scheduleLayoutCheckpoint();
   }
 
   function finishGesture(shouldCommit) {
     if (!gesture) return;
-    const startLayout = gesture.initialLayout;
+    const startLayout = gesture.layout;
     const moved = gesture.moved;
     const surfaceSize = gesture.surfaceSize;
     element.removeEventListener("pointermove", onPointerMove);
     element.removeEventListener("pointerup", onPointerUp);
     element.removeEventListener("pointercancel", onPointerCancel);
+    releaseCardPointer(element, gesture.pointerId);
     state.activeDrag = null;
 
     if (!shouldCommit) {
       card.layout = startLayout;
       rememberLocalLayout(card.id, startLayout);
       applyLayout(element, startLayout, surfaceSize);
+      if (manualRotationEnabled()) setRotationWheelAngle(startLayout.rotation);
+      if (moved) {
+        gesture.latestLayout = startLayout;
+        sendMove(true);
+      }
+    } else if (!moved && gesture.clearOnTap) {
+      clearOwnChoice();
     } else if (moved) {
       sendMove(true);
       scheduleLayoutCheckpoint();
@@ -2024,20 +2206,11 @@ function bindCardPointer(element, surface, player, card, options) {
   }
 
   function onPointerUp(event) {
-    if (!gesture || !gesture.pointers.has(event.pointerId)) return;
-    gesture.pointers.delete(event.pointerId);
-    releaseCardPointer(element, event.pointerId);
-    if (gesture.pointers.size === 0) {
-      finishGesture(true);
-    } else {
-      resetGestureBaseline();
-    }
+    if (gesture?.pointerId === event.pointerId) finishGesture(true);
   }
 
   function onPointerCancel(event) {
-    if (!gesture || !gesture.pointers.has(event.pointerId)) return;
-    releaseCardPointer(element, event.pointerId);
-    finishGesture(false);
+    if (gesture?.pointerId === event.pointerId) finishGesture(false);
   }
 }
 
@@ -2045,6 +2218,9 @@ function renderRotationWheel() {
   const targets = selectedOwnLayoutTargets();
   const canShow = manualRotationEnabled() && canArrangeOwnCards();
   setRotationWheelVisible(canShow);
+  const active = canShow && targets.length > 0;
+  rotationWheel.tabIndex = active ? 0 : -1;
+  rotationWheel.setAttribute("aria-disabled", String(!active));
   if (!canShow) return;
 
   const layout = targets.length > 0
@@ -2055,35 +2231,7 @@ function renderRotationWheel() {
 
 function setRotationWheelVisible(canShow) {
   rotationWheel.setAttribute("aria-hidden", canShow ? "false" : "true");
-  const isVisible = !rotationWheel.classList.contains("hidden");
-  if (canShow === isVisible) return;
-
-  window.clearTimeout(state.rotationWheelAnimationTimer);
-  window.cancelAnimationFrame(state.rotationWheelAnimationFrame);
-
-  const currentRect = rotationWheel.getBoundingClientRect();
-  rotationWheel.style.flexBasis = `${Math.round(currentRect.width)}px`;
-  rotationWheel.style.width = `${Math.round(currentRect.width)}px`;
-  rotationWheel.style.height = `${Math.round(currentRect.height)}px`;
-  rotationWheel.style.opacity = window.getComputedStyle(rotationWheel).opacity;
   rotationWheel.classList.toggle("hidden", !canShow);
-
-  void rotationWheel.getBoundingClientRect();
-  state.rotationWheelAnimationFrame = window.requestAnimationFrame(() => {
-    rotationWheel.style.flexBasis = canShow ? "58px" : "0px";
-    rotationWheel.style.width = canShow ? "58px" : "0px";
-    rotationWheel.style.height = canShow ? "58px" : "0px";
-    rotationWheel.style.opacity = canShow ? "1" : "0";
-    state.rotationWheelAnimationFrame = null;
-  });
-
-  state.rotationWheelAnimationTimer = window.setTimeout(() => {
-    rotationWheel.style.flexBasis = "";
-    rotationWheel.style.width = "";
-    rotationWheel.style.height = "";
-    rotationWheel.style.opacity = "";
-    state.rotationWheelAnimationTimer = null;
-  }, CARD_LAYOUT_ANIMATION_MS + 40);
 }
 
 function handleManualRotationToggle() {
@@ -2113,8 +2261,7 @@ function animateOwnCardsToAutoRotation() {
 
     const element = cardElementById(selfHand, card.id);
     if (element) {
-      startLayoutAnimation(card.id, element);
-      applyLayout(element, next, surfaceSize);
+      startLayoutAnimation(card.id, element, next, surfaceSize);
     }
 
     scheduleAction({
@@ -2127,14 +2274,23 @@ function animateOwnCardsToAutoRotation() {
   });
 }
 
-function startLayoutAnimation(cardId, element) {
-  state.layoutAnimationCardIds[cardId] = true;
+function startLayoutAnimation(cardId, element, layout, size) {
   window.clearTimeout(state.layoutAnimationTimers[cardId]);
   element.classList.add("layout-animating");
   void element.getBoundingClientRect();
-  state.layoutAnimationTimers[cardId] = window.setTimeout(() => {
-    clearLayoutAnimation(cardId);
-  }, CARD_LAYOUT_ANIMATION_MS);
+  applyLayout(element, layout, size);
+  // Finish on the actual last painted pose, even on a busy frame. A second
+  // reset or re-grip can supersede this transition before it settles.
+  const motion = element.getAnimations?.().find(animation => animation.transitionProperty === "transform");
+  state.layoutAnimationCardIds[cardId] = motion || true;
+  if (motion) {
+    const finish = () => {
+      if (state.layoutAnimationCardIds[cardId] === motion) clearLayoutAnimation(cardId);
+    };
+    motion.finished.then(finish, finish);
+  } else {
+    state.layoutAnimationTimers[cardId] = window.setTimeout(() => clearLayoutAnimation(cardId), CARD_LAYOUT_ANIMATION_MS);
+  }
 }
 
 function clearLayoutAnimation(cardId) {
@@ -2148,15 +2304,19 @@ function clearLayoutAnimation(cardId) {
 }
 
 function handleRotationWheelPointerDown(event) {
+  if (event.isPrimary === false) return;
   const targets = selectedOwnLayoutTargets();
   if (!manualRotationEnabled() || targets.length === 0 || !canArrangeOwnCards()) return;
+  if (state.activeDrag) return;
 
   event.preventDefault();
   rotationWheel.setPointerCapture(event.pointerId);
 
   const wheelRect = rotationWheel.getBoundingClientRect();
   const center = rectCenter(wheelRect);
-  const startAngle = pointerAngle(center, pointerSnapshot(event));
+  const start = pointerSnapshot(event);
+  const startAngle = pointerAngle(center, start);
+  const centerTap = Math.hypot(start.x - center.x, start.y - center.y) < 12;
   const surfaceSize = surfaceSizeFor(selfHand);
   const gesture = {
     pointerId: event.pointerId,
@@ -2190,9 +2350,14 @@ function handleRotationWheelPointerDown(event) {
   }
 
   function applyRotation(pointer) {
-    const delta = angleDelta(pointerAngle(gesture.center, pointer), gesture.startAngle);
+    // At the rim, even 3px of slop skips the first ten degrees.
+    if (centerTap && !gesture.moved && Math.hypot(pointer.x - start.x, pointer.y - start.y) < 5) return;
+    // Accumulate increments so crossing the angle seam never flips a card.
+    const angle = pointerAngle(gesture.center, pointer);
+    const delta = centerTap && !gesture.moved ? 0 : angleDelta(angle, gesture.startAngle);
+    gesture.startAngle = angle;
     gesture.moved = true;
-    gesture.latestTargets = gesture.targets.map(({ card, layout }) => ({
+    gesture.latestTargets = gesture.latestTargets.map(({ card, layout }) => ({
       card,
       layout: normalizeLayout({
         ...layout,
@@ -2220,10 +2385,14 @@ function handleRotationWheelPointerDown(event) {
         applyCardLayoutUpdate(selfHand, card, layout, surfaceSize);
       });
       setRotationWheelAngle(gesture.targets[0].layout.rotation);
-    } else {
       if (gesture.moved) {
+        gesture.latestTargets = gesture.targets;
         sendRotation(true);
       }
+    } else if (gesture.moved) {
+      sendRotation(true);
+    } else if (centerTap) {
+      adjustRotation(0, true);
     }
 
     if (state.pendingRoom) {
@@ -2257,11 +2426,26 @@ function manualRotationEnabled() {
   return manualRotationToggle.checked;
 }
 
-function normalizeDragLayout(layout) {
+function normalizeDragLayout(layout, start) {
   const next = normalizeLayout(layout);
-  return manualRotationEnabled()
-    ? next
-    : normalizeLayout({ ...next, rotation: autoRotationForX(next.x) });
+  if (manualRotationEnabled()) return next;
+  const target = autoRotationForX(next.x);
+  const initial = autoRotationForX(start.x);
+  if (initial === start.rotation) return { ...next, rotation: target };
+
+  // The opening fan and fresh draws are much straighter than the dial-free
+  // curve. Start from the angle under the finger, including on a re-grip.
+  const from = start.x - 50;
+  const to = next.x - 50;
+  if (from && from * to <= 0) return { ...next, rotation: target };
+  if (from && Math.abs(layout.x - 50) <= Math.abs(from)) {
+    return { ...next, rotation: start.rotation * Math.pow(to / from, 2.4) };
+  }
+  // Six percent of the hand takes a dealt outer card to its position
+  // limit at about 86°. Continuing the drag can still turn it to 145°.
+  const travel = Math.min(1, Math.abs(layout.x - start.x) / 11);
+  const blend = travel * travel * (3 - 2 * travel);
+  return { ...next, rotation: start.rotation + (target - start.rotation) * blend };
 }
 
 function selectedOwnLayoutTargets() {
@@ -2286,7 +2470,38 @@ function applyCardLayoutUpdate(surface, card, layout, surfaceSize = surfaceSizeF
 }
 
 function setRotationWheelAngle(rotation) {
-  rotationWheel.style.setProperty("--rotation-wheel-angle", `${normalizeLayout({ rotation, x: 50, y: 54 }).rotation}deg`);
+  const degrees = Math.round(rotation);
+  rotationWheel.style.setProperty("--rotation-wheel-angle", `${rotation}deg`);
+  rotationReading.textContent = `${degrees}°`;
+  rotationWheel.setAttribute("aria-valuenow", String(degrees));
+}
+
+function handleRotationKey(event) {
+  const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, Home: 0 }[event.key];
+  if (step === undefined || state.activeDrag) return;
+  event.preventDefault();
+  adjustRotation(step * (event.shiftKey ? 10 : 1), event.key === "Home");
+}
+
+function adjustRotation(delta, reset) {
+  if (!manualRotationEnabled() || !canArrangeOwnCards()) return;
+  const size = surfaceSizeFor(selfHand);
+  for (const { card } of selectedOwnLayoutTargets()) {
+    const layout = normalizeLayout(state.localLayouts[card.id] || card.layout);
+    const rotation = reset ? 0 : layout.rotation + delta;
+    const next = normalizeLayout({ ...layout, rotation });
+    const element = cardElementById(selfHand, card.id);
+    if (reset && element && layout.rotation !== 0) {
+      card.layout = next;
+      rememberLocalLayout(card.id, next);
+      startLayoutAnimation(card.id, element, next, size);
+    } else {
+      applyCardLayoutUpdate(selfHand, card, next, size);
+    }
+    scheduleAction({ type: "move-card", seat: state.mySeat, cardId: card.id, ...next });
+    scheduleLayoutCheckpoint();
+  }
+  renderRotationWheel();
 }
 
 function pointerSnapshot(event) {
@@ -2300,23 +2515,6 @@ function rectCenter(rect) {
   return {
     x: rect.left + rect.width / 2,
     y: rect.top + rect.height / 2
-  };
-}
-
-function optionRotationStartFor(pointer, layout, surfaceRect) {
-  if (!pointer) return null;
-  const center = cardCenterForLayout(layout, surfaceRect);
-  return {
-    center,
-    angle: pointerAngle(center, pointer),
-    layout
-  };
-}
-
-function cardCenterForLayout(layout, surfaceRect) {
-  return {
-    x: surfaceRect.left + (surfaceRect.width * layout.x) / 100,
-    y: surfaceRect.top + (surfaceRect.height * layout.y) / 100
   };
 }
 
@@ -2364,40 +2562,101 @@ function syncHandChildren(surface, elements) {
   }
 }
 
+// Retarget the moving card rather than restarting an ease-out on each packet.
+// Two successive filters smooth both the position and its rate of change.
+const partnerMotions = new WeakMap();
+function followPartnerCard(element, target, size) {
+  const active = partnerMotions.get(element);
+  if (active) {
+    active.target = target;
+    active.size = size;
+    return;
+  }
+  const { layoutX, layoutY, layoutRotation } = element.dataset;
+  const pose = { x: Number(layoutX), y: Number(layoutY), rotation: Number(layoutRotation) };
+  if (layoutsEqual(pose, target)) return;
+  const motion = { target, size };
+  partnerMotions.set(element, motion);
+  const lead = { ...pose };
+  let last = performance.now();
+  function frame(now) {
+    if (partnerMotions.get(element) !== motion || !element.isConnected) return;
+    const weight = 1 - Math.exp(-Math.max(0, now - last) / 36);
+    last = now;
+    let error = 0;
+    for (const key of ["x", "y", "rotation"]) {
+      lead[key] += (motion.target[key] - lead[key]) * weight;
+      pose[key] += (lead[key] - pose[key]) * weight;
+      error = Math.max(error, Math.abs(motion.target[key] - pose[key]));
+    }
+    if (error < 0.04) {
+      partnerMotions.delete(element);
+      applyLayout(element, motion.target, motion.size);
+    } else {
+      applyLayout(element, pose, motion.size);
+      requestAnimationFrame(frame);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+// Rotations and positions stay in table coordinates. Reproject them locally
+// when browser bars, rotation or replay controls change the available space.
+if (window.ResizeObserver) {
+  const handObserver = new ResizeObserver((entries) => {
+    for (const { target: surface } of entries) {
+      const size = surfaceSizeFor(surface);
+      for (const card of surface.children) {
+        const motion = partnerMotions.get(card);
+        if (motion) motion.size = size;
+        applyLayout(card, {
+          x: card.dataset.layoutX, y: card.dataset.layoutY, rotation: card.dataset.layoutRotation
+        }, size);
+      }
+    }
+  });
+  handObserver.observe(selfHand);
+  handObserver.observe(opponentHand);
+}
+
 function surfaceSizeFor(surface) {
   const rect = surface.getBoundingClientRect();
-  return { width: rect.width, height: rect.height };
+  const card = surface.firstElementChild;
+  return { width: rect.width, height: rect.height, cardWidth: card?.offsetWidth, cardHeight: card?.offsetHeight };
+}
+
+function cushionEdge(value, extent, inset) {
+  const travel = Math.max(0, extent / 2 - inset);
+  const zone = Math.min(travel, 9);
+  const offset = value - extent / 2;
+  const remaining = travel - Math.abs(offset);
+  if (remaining >= zone) return value;
+  if (!zone || remaining <= -zone) return extent / 2 + Math.sign(offset) * travel;
+  return extent / 2 + Math.sign(offset) * (travel - (remaining + zone) ** 2 / (4 * zone));
 }
 
 function applyLayout(element, layout, surfaceSize = surfaceSizeFor(element.parentElement)) {
   const next = normalizeLayout(layout);
-  const x = (surfaceSize.width * next.x) / 100;
-  const y = (surfaceSize.height * next.y) / 100;
+  const angle = next.rotation * Math.PI / 180;
+  const sin = Math.abs(Math.sin(angle));
+  const cos = Math.abs(Math.cos(angle));
+  const width = surfaceSize.cardWidth || element.offsetWidth || 0;
+  const height = surfaceSize.cardHeight || element.offsetHeight || 0;
+  const insetX = Math.min(surfaceSize.width / 2, (width * cos + height * sin) / 2 + 6);
+  const insetY = Math.min(surfaceSize.height / 2, (width * sin + height * cos) / 2 + 6);
+  const x = cushionEdge(surfaceSize.width * next.x / 100, surfaceSize.width, insetX);
+  const y = cushionEdge(surfaceSize.height * next.y / 100, surfaceSize.height, insetY);
+  const clearance = y - (width * sin + height * cos) / 2;
   const transform = `translate3d(calc(${x}px - 50%), calc(${y}px - 50%), 0) rotate(${next.rotation}deg)`;
   element.style.setProperty("--card-layout-x", `${x}px`);
   element.style.setProperty("--card-layout-y", `${y}px`);
+  element.style.setProperty("--lift", `${clamp(clearance - 7, 0, 8)}px`);
   element.style.setProperty("--card-layout-rotation", `${next.rotation}deg`);
   element.style.setProperty("--card-transform", transform);
   element.style.transform = transform;
   element.dataset.layoutX = String(next.x);
   element.dataset.layoutY = String(next.y);
   element.dataset.layoutRotation = String(next.rotation);
-}
-
-function previousLayoutsByCardId(surface) {
-  const layouts = new Map();
-  surface.querySelectorAll(".table-card").forEach((element) => {
-    const layout = {
-      x: Number(element.dataset.layoutX),
-      y: Number(element.dataset.layoutY),
-      rotation: Number(element.dataset.layoutRotation),
-      transform: getComputedStyle(element).transform
-    };
-    if (element.dataset.cardId && Number.isFinite(layout.x) && Number.isFinite(layout.y) && Number.isFinite(layout.rotation)) {
-      layouts.set(element.dataset.cardId, normalizeLayout(layout));
-    }
-  });
-  return layouts;
 }
 
 function layoutsEqual(first, second) {
@@ -2438,40 +2697,37 @@ function normalizeLayout(layout) {
 
 function autoRotationForX(x) {
   const distanceFromCenter = clamp((x - 50) / 36, -1, 1);
-  return Math.round(Math.sign(distanceFromCenter) * 145 * Math.pow(Math.abs(distanceFromCenter), 2.4));
+  return Math.sign(distanceFromCenter) * 145 * Math.pow(Math.abs(distanceFromCenter), 2.4);
 }
 
 function fallbackLayout(index) {
   const spread = HAND_SIZE === 1 ? 0 : index / (HAND_SIZE - 1);
-  const x = Math.round(30 + spread * 40);
+  const x = Math.round(18 + spread * 64);
   return {
     x,
     y: 50 + Math.abs(index - 2) * 2,
-    rotation: Math.round((index - 2) * 7)
+    rotation: (index - 2) * 4
   };
+}
+
+function clearOwnChoice() {
+  state.selectedCards[state.mySeat] = [];
+  updateSelectionClasses();
 }
 
 function selectCard(seat, cardId, options = {}) {
   if (seat === state.mySeat) {
     if (!canArrangeOwnCards()) {
-      queueSelectionExit(selectedCardIds(seat), "own");
       state.selectedCards[seat] = [];
       updateSelectionClasses();
       return;
     }
     clearOpponentClueDraftIfNeeded();
   } else if (seat === opponentSeat()) {
-    queueSelectionExit(selectedCardIds(state.mySeat), "own");
     state.selectedCards[state.mySeat] = [];
   }
 
   const current = selectedCardIds(seat);
-  const selectionKind = seat === state.mySeat ? "own" : "other";
-  if (options.multi && current.includes(cardId)) {
-    queueSelectionExit([cardId], selectionKind);
-  } else if (!options.multi) {
-    queueSelectionExit(current.filter((id) => id !== cardId), selectionKind);
-  }
   const nextSelectedCards = options.multi
     ? current.includes(cardId)
       ? current.filter((id) => id !== cardId)
@@ -2485,29 +2741,22 @@ function selectCard(seat, cardId, options = {}) {
 
 function clearOpponentClueDraftIfNeeded() {
   const targetSeat = opponentSeat();
-  const targetIds = uniqueIds([
-    ...selectedCardIds(targetSeat),
-    ...peerSelectedCardIds(targetSeat)
-  ]);
-  if (targetIds.length === 0) return;
-  queueSelectionExit(targetIds, "other");
+  if (!selectedCardIds(targetSeat).length) return;
   state.selectedCards[targetSeat] = [];
-  if (!canSelectOpponentCards()) return;
-  action({
-    type: "clue-selection",
-    targetSeat,
-    cardIds: []
-  }, { silent: true });
+  syncLiveClueSelection(targetSeat);
 }
 
-function syncLiveClueSelection(seat) {
-  if (seat !== opponentSeat()) return;
-  if (!canSelectOpponentCards()) return;
+function syncLiveClueSelection(seat, { retry = false } = {}) {
+  if (seat !== opponentSeat() || !canSelectOpponentCards()) return;
+  state.previewNumber = Math.max(state.previewNumber, state.room.previewNumber || 0) + 1;
+  if (!state.isOnline) return;
   action({
     type: "clue-selection",
     targetSeat: seat,
+    turnId: state.room.turnId,
+    previewNumber: state.previewNumber,
     cardIds: selectedCardIds(seat)
-  }, { silent: true });
+  }, { silent: true, retry });
 }
 
 function selectedCardIds(seat) {
@@ -2526,96 +2775,88 @@ function isPendingDrawCard(seat, cardId) {
   return state.pendingDrawAnimation?.seat === seat && state.pendingDrawAnimation?.cardId === cardId;
 }
 
+function cancelLiveFlight() {
+  cancelDiscardShifts();
+  const flight = state.liveActionAnimation;
+  // A fast second move can take over before impact. Settle the first move's
+  // counts before the new flight starts holding them for its own landing.
+  if (flight && state.room) renderTableStats(state.room);
+  if (flight?.deferCounts) updateDiscardCounts();
+  flight?.overlay?.remove();
+  flight?.ghost?.remove();
+  flight?.destElement?.classList.remove("replay-action-source-hidden");
+  clearPendingDrawAnimation(null, { update: false });
+  state.liveActionAnimation = null;
+}
+
+// Measurements belong to the old viewport. Settle onto the committed board
+// before a rotation or mobile browser bar change can expose a stale overlay.
+window.addEventListener("resize", settleTableMotion);
+window.addEventListener("pagehide", settleTableMotion);
+function settleTableMotion() {
+  cancelDiscardShifts();
+  if (!state.room || (!liveActionAnimationActive() && !state.replay.actionAnimation)) return;
+  cancelReplayActionAnimation();
+  cancelLiveFlight();
+  ensureReplayOpenAtLatest();
+  if (state.activeDrag) renderActiveDragSafeState();
+  else render();
+}
+
 function resetLocalSelections(options = {}) {
   state.selectedCards = { A: [], B: [] };
   state.peerSelectedCards = { A: [], B: [] };
-  clearSelectionExits();
+  state.previewNumber = 0;
   state.localLayouts = {};
   state.appliedClueSelectionKey = "";
   state.activeDrag = null;
   state.pendingAction = false;
   state.pendingRoom = null;
-  if (!options.keepActionAnimations) {
-    state.liveActionAnimation = null;
-    state.pendingDrawAnimation = null;
-  }
+  if (!options.keepActionAnimations) cancelLiveFlight();
   if (options.update !== false) {
     updateSelectionClasses();
   }
 }
 
 function updateSelectionClasses() {
+  if (replayIsOpen()) return;
   document.querySelectorAll(".table-card").forEach((element) => {
     const isLocallySelected = selectedCardIds(element.dataset.seat).includes(element.dataset.cardId);
     const isPeerSelected = peerSelectedCardIds(element.dataset.seat).includes(element.dataset.cardId);
     const isOwnSelected = element.dataset.seat === state.mySeat && isLocallySelected && canArrangeOwnCards();
     const isOtherSelected = (element.dataset.seat !== state.mySeat && isLocallySelected && canSelectOpponentCards()) || isPeerSelected;
-    const isSelected = isOwnSelected || isOtherSelected;
-    syncCardSelectionClasses(element, isOwnSelected, isOtherSelected);
     const index = [...element.parentElement.children].indexOf(element);
-    element.style.zIndex = String(10 + index + (isSelected ? 100 : 0));
+    syncCardSelectionClasses(element, index, isOwnSelected, isOtherSelected);
   });
   updateActionButtons();
   renderRotationWheel();
 }
 
-function syncCardSelectionClasses(element, isOwnSelected, isOtherSelected) {
+function syncCardSelectionClasses(element, index, isOwnSelected, isOtherSelected, replay = false) {
+  const clue = state.room?.clueSelection;
+  const committed = replay || (clue?.committed && clue.seat === element.dataset.seat && clue.cardIds.includes(element.dataset.cardId));
+  element.classList.toggle("clue-committed", Boolean(isOtherSelected && committed));
+  element.style.zIndex = String(10 + index + (isOwnSelected ? 200 : isOtherSelected ? 100 : 0));
   const isSelected = isOwnSelected || isOtherSelected;
-  const exitKind = state.selectionExitKinds[element.dataset.cardId];
+  if (!replay) {
+    element.setAttribute("aria-pressed", String(element.dataset.seat === state.mySeat ? isOwnSelected : isOtherSelected));
+    const detail = isOtherSelected ? (committed ? "Clued" : "Clue preview") : "";
+    element.setAttribute("aria-description", detail);
+  }
 
   element.classList.toggle("selected", isSelected);
   element.classList.toggle("own-card-selected", isOwnSelected);
   element.classList.toggle("other-card-selected", isOtherSelected);
-  element.classList.toggle("selection-exiting-own", exitKind === "own" && !isOwnSelected);
-  element.classList.toggle("selection-exiting-other", exitKind === "other" && !isOtherSelected);
-
-  if (isOwnSelected) {
-    clearSelectionExit(element.dataset.cardId, "own");
-  }
-
-  if (isOtherSelected) {
-    clearSelectionExit(element.dataset.cardId, "other");
-  }
-}
-
-function queueSelectionExit(cardIds, kind) {
-  for (const cardId of cardIds) {
-    if (!cardId) continue;
-    state.selectionExitKinds[cardId] = kind;
-    if (state.selectionExitTimers[cardId]) {
-      window.clearTimeout(state.selectionExitTimers[cardId]);
-    }
-    state.selectionExitTimers[cardId] = window.setTimeout(() => {
-      if (state.selectionExitKinds[cardId] === kind) {
-        delete state.selectionExitKinds[cardId];
-      }
-      delete state.selectionExitTimers[cardId];
-      updateSelectionClasses();
-    }, SELECTION_EXIT_MS);
-  }
-}
-
-function clearSelectionExit(cardId, kind) {
-  if (!cardId || (kind && state.selectionExitKinds[cardId] !== kind)) return;
-  if (state.selectionExitTimers[cardId]) {
-    window.clearTimeout(state.selectionExitTimers[cardId]);
-    delete state.selectionExitTimers[cardId];
-  }
-  delete state.selectionExitKinds[cardId];
-}
-
-function clearSelectionExits() {
-  Object.values(state.selectionExitTimers).forEach((timer) => window.clearTimeout(timer));
-  state.selectionExitKinds = {};
-  state.selectionExitTimers = {};
 }
 
 function updateActionButtons() {
   if (!state.room) return;
-  if (replayIsOpen()) {
+  if (!state.isOnline || replayIsOpen()) {
     selfPlayButton.disabled = true;
     selfDiscardButton.disabled = true;
     clueButton.disabled = true;
+    clueButton.dataset.color = "";
+    clueActionLabel.textContent = "Clue";
     return;
   }
   const isMyTurn = state.room.turnSeat === state.mySeat;
@@ -2624,10 +2865,14 @@ function updateActionButtons() {
   selfPlayButton.disabled = state.pendingAction || !canAct || !selectedActionCard;
   selfDiscardButton.disabled = state.pendingAction || !canAct || !selectedActionCard;
   clueButton.disabled = state.pendingAction || !canAct || state.room.hints <= 0 || !hasValidOpponentClueSelection();
+  const options = autoClueToggle.checked && !clueButton.disabled ? selectedOpponentClueCandidates() : [];
+  const single = options.length === 1 ? options[0] : null;
+  clueActionLabel.textContent = single?.label || "Clue";
+  clueButton.dataset.color = single?.kind === "color" ? single.value : "";
 }
 
 async function actionSelected(seat, type) {
-  if (state.pendingAction) return;
+  if (!state.isOnline || state.pendingAction) return;
   const card = selectedCard(seat);
   if (!card) {
     showToast("Select a card first.");
@@ -2724,17 +2969,21 @@ async function giveClue() {
 
   const autoSendClue = autoClueToggle.checked && candidates.length === 1;
   const clue = autoSendClue ? candidates[0] : await chooseClueCandidate(candidates);
-  if (!clue) return;
-
+  if (!clue || !state.isOnline || state.pendingAction || !canSelectOpponentCards()) return;
+  state.pendingAction = true;
+  updateActionButtons();
   const updated = await action({
     type: "give-clue",
     targetSeat,
     cardIds: targetCardIds,
     clue: { kind: clue.kind, value: clue.value }
   });
+  state.pendingAction = false;
   if (updated) {
     resetLocalSelections({ update: false });
     applyRoomState(updated);
+  } else {
+    updateActionButtons();
   }
 }
 
@@ -2772,7 +3021,7 @@ function clueCandidateFromCards(kind, value, matchingCards, selectedIds) {
   return {
     kind,
     value,
-    label: clueLabel(kind, value, selectedIds.length),
+    label: clueLabel(kind, value),
     errorLabel: clueErrorLabel(kind, value),
     matchingIds
   };
@@ -2792,14 +3041,16 @@ function showClueChooser(candidates) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "clue-choice-button";
-      button.textContent = candidate.label;
+      button.textContent = candidates.length === 1 && candidate.kind === "rank"
+        ? `Clue ${candidate.label}` : candidate.label;
+      if (candidate.kind === "color") button.dataset.color = candidate.value;
       button.addEventListener("click", () => closeClueChooser(candidate));
       clueChooserOptions.append(button);
     }
 
     openPopover({
       element: clueChooser,
-      timerKey: "clueChooserHideTimer",
+      trigger: clueButton,
       onOpen: () => clueChooserOptions.querySelector("button")?.focus()
     });
   });
@@ -2820,7 +3071,7 @@ function closeClueChooserWithOptions(result, options = {}) {
 
   closePopover({
     element: clueChooser,
-    timerKey: "clueChooserHideTimer",
+    trigger: clueButton,
     immediate: options.immediate,
     onFinish: () => clueChooserOptions.replaceChildren()
   });
@@ -2877,22 +3128,12 @@ function sameIdSet(firstIds, secondIds) {
   return firstIds.every((id) => second.has(id));
 }
 
-function clueLabel(kind, value, count) {
-  if (kind === "rank") {
-    const names = {
-      1: "One",
-      2: "Two",
-      3: "Three",
-      4: "Four",
-      5: "Five"
-    };
-    return `${names[value] || value}${count === 1 ? "" : "s"}`;
-  }
-  return `${colorLabel(value)}${count === 1 ? "" : "s"}`;
+function clueLabel(kind, value) {
+  return kind === "rank" ? String(value) : colorLabel(value);
 }
 
 function clueErrorLabel(kind, value) {
-  return kind === "rank" ? `${value}s` : `${colorLabel(value)}s`;
+  return kind === "rank" ? `${value}s` : `${colorLabel(value).toLowerCase()}s`;
 }
 
 function clueColors() {
@@ -2919,35 +3160,27 @@ function renderClueLabels() {
 }
 
 function renderSingleClueLabel(selfClueLabel, selection) {
-  selfClueLabel.hidden = false;
   if (!selection) {
+    if (!selfClueLabel.classList.contains("is-visible")) return;
     selfClueLabel.classList.remove("is-visible");
     selfClueLabel.setAttribute("aria-hidden", "true");
-    queueClueLabelClear(selfClueLabel);
+    afterTransitions(selfClueLabel, () => {
+      if (!selfClueLabel.classList.contains("is-visible")) {
+        selfClueLabel.hidden = true;
+        selfClueLabel.replaceChildren();
+      }
+    });
     return;
   }
 
-  if (selfClueLabel._clearTimer) {
-    window.clearTimeout(selfClueLabel._clearTimer);
-    selfClueLabel._clearTimer = null;
-  }
-  selfClueLabel.textContent = selection.clue.label;
+  selfClueLabel.hidden = false;
+  const { kind, value } = selection.clue;
+  const label = clueLabel(kind, value);
+  if (selfClueLabel.textContent !== label) selfClueLabel.textContent = label;
+  selfClueLabel.dataset.color = selection.clue.kind === "color" ? selection.clue.value : "";
+  selfClueLabel.dataset.count = selection.cardIds.length;
   selfClueLabel.setAttribute("aria-hidden", "false");
-  requestAnimationFrame(() => {
-    selfClueLabel.classList.add("is-visible");
-  });
-}
-
-function queueClueLabelClear(clueLabel) {
-  if (clueLabel._clearTimer) {
-    window.clearTimeout(clueLabel._clearTimer);
-  }
-  clueLabel._clearTimer = window.setTimeout(() => {
-    if (!clueLabel.classList.contains("is-visible")) {
-      clueLabel.replaceChildren();
-    }
-    clueLabel._clearTimer = null;
-  }, CLUE_LABEL_EXIT_MS);
+  selfClueLabel.classList.add("is-visible");
 }
 
 function selectedCard(seat) {
@@ -2983,6 +3216,7 @@ function actionAnimationSnapshot(nextRoom) {
 }
 
 function canAnimateActionResultWithActiveDrag(nextRoom) {
+  if (document.hidden) return false;
   if (!state.activeDrag) return true;
   if (state.liveActionAnimation) return false;
 
@@ -3009,14 +3243,15 @@ function replacementCardSnapshot(nextRoom, result) {
 
 function actionCardStartRect(element) {
   const bounds = element.getBoundingClientRect();
-  const width = element.offsetWidth || bounds.width;
-  const height = element.offsetHeight || bounds.height;
+  // offsetWidth rounds to a CSS pixel. Keep the subpixel size and the
+  // angle currently on screen, even during a remote layout transition.
+  const style = window.getComputedStyle(element);
+  const width = cssPixels(style.width, bounds.width);
+  const height = cssPixels(style.height, bounds.height);
+  const matrix = style.transform && style.transform !== "none" ? new DOMMatrixReadOnly(style.transform) : null;
   return {
-    left: bounds.left + bounds.width / 2 - width / 2,
-    top: bounds.top + bounds.height / 2 - height / 2,
-    width,
-    height,
-    rotation: Number(element.dataset.layoutRotation) || 0
+    ...centeredRect(bounds, width, height),
+    rotation: matrix ? Math.atan2(matrix.b, matrix.a) * 180 / Math.PI : Number(element.dataset.layoutRotation) || 0
   };
 }
 
@@ -3057,7 +3292,13 @@ function animateActionResult(animation) {
 
   const path = actionResultPath(animation.result);
   const destElement = actionResultElement(animation.result);
-  if (!path || !destElement) return false;
+  if (!path || !destElement) {
+    state.liveActionAnimation = null;
+    if (animation.deferCounts) updateDiscardCounts();
+    renderTableControls(tableDisplayRoom());
+    renderDiscard(tableDisplayRoom());
+    return false;
+  }
 
   state.lastAnimatedResultKey = animation.key;
   state.liveActionAnimation = animation;
@@ -3067,28 +3308,45 @@ function animateActionResult(animation) {
     document.body.append(animation.ghost);
   }
   const overlay = createActionCardOverlay(animation);
+  animation.overlay = overlay;
   document.body.append(overlay);
-
-  window.requestAnimationFrame(() => {
-    overlay.classList.add("is-revealed");
-  });
-
-  const revealDelay = animation.concealed ? 1100 : 700;
-  window.setTimeout(() => {
-    const moveDuration = moveActionResultOverlay(overlay, animation.startRect, path);
-    window.setTimeout(() => {
-      finishActionOverlay(animation, overlay);
-    }, moveDuration + ACTION_SETTLE_MS);
-  }, revealDelay);
-
+  revealActionOverlay(overlay, animation.concealed);
+  const motion = moveActionResultOverlay(overlay, animation.startRect, path, () => finishActionOverlay(animation, overlay),
+    ACTION_ANIMATION_TIMINGS);
+  if (path.deflectRect && motion) trackMissContact(animation, motion, ACTION_ANIMATION_TIMINGS);
   return true;
+}
+
+// Count the strike on the frame the edge catches. Scrubbing backwards undoes
+// the same strike at the same point on the path without repeating the effect.
+function trackMissContact(animation, motion, timings) {
+  const reverse = animation.direction === "reverse";
+  const contactTime = reverse ? timings.misplaySecondLeg : timings.misplayDeflectAt;
+  const contact = () => {
+    if (!animation.overlay.isConnected || motion.playState === "idle") return;
+    // Frame clocks can report 549.9 ms and 550.0 ms on the two phones.
+    if (Math.round(motion.currentTime) < contactTime) {
+      window.requestAnimationFrame(contact);
+      return;
+    }
+    animation.awaitingStrike = false;
+    const table = tableDisplayRoom();
+    setStatText(bombCount, table.bombs + "/" + table.maxBombs);
+    if (reverse || document.hidden) return;
+    const slot = fireworkElementForColor(animation.result.card.color);
+    if (slot) {
+      slot.animate?.([{ translate: "0 0" }, { translate: "0 1.5px", offset: .24 }, { translate: "0 0" }],
+        { duration: 155, easing: "ease-out" });
+    }
+  };
+  window.requestAnimationFrame(contact);
 }
 
 function actionResultPath(result) {
   const targetRect = actionResultTargetRect(result);
   if (!targetRect) return null;
   if (!isMissedPlayResult(result)) {
-    return { targetRect };
+    return { targetRect, discard: result.action === "discard" };
   }
 
   const attemptedTarget = fireworkElementForColor(result.card.color);
@@ -3143,136 +3401,163 @@ function placeActionCardOverlay(overlay, rect) {
   overlay.style.transform = actionOverlayTransform({ x: 0, y: 0, rotation: rect.rotation, scale: rect.scale ?? 1 });
 }
 
-function moveActionResultOverlay(overlay, startRect, path, timings = ACTION_ANIMATION_TIMINGS, timers = null) {
-  if (!path.deflectRect) {
-    if (overlay.classList.contains("replay-transform-overlay")) {
-      moveReplayActionCardOverlay(overlay, startRect, path.targetRect, timings.move);
-    } else {
-      moveActionCardOverlay(overlay, startRect, path.targetRect, timings.move);
-    }
-    return timings.move;
+function revealActionOverlay(overlay, concealed) {
+  if (!concealed) return;
+  // Commit the back so the CSS flip and the lift start together.
+  overlay.getBoundingClientRect();
+  overlay.classList.add("is-revealed");
+}
+
+function actionFlightDuration(path, timings) {
+  if (path.deflectRect) return timings.misplayDeflectAt + timings.misplaySecondLeg;
+  return path.discard ? timings.discard : timings.move;
+}
+
+function moveActionResultOverlay(overlay, startRect, path, onLand, timings, reverseOrigin = null) {
+  const shadows = [];
+  const frames = actionFlightFrames(startRect, path, timings, reverseOrigin || startRect, shadows);
+  const timing = {
+    duration: actionFlightDuration(path, timings),
+    direction: reverseOrigin ? "reverse" : "normal"
+  };
+  // A separate, pre-blurred layer follows the same timeline. Never repaint a
+  // changing blur radius or put a filter on the 3D card itself.
+  if (overlay.animate) {
+    const shadow = document.createElement("div");
+    shadow.className = "flight-shadow";
+    overlay.append(shadow);
+    shadow.animate(shadows, timing);
+  }
+  return animateFlight(overlay, frames, timing, onLand);
+}
+
+function smoothStep(t) {
+  return t * t * (3 - 2 * t);
+}
+
+function flightSteps(duration) {
+  return Math.max(1, Math.round(duration * 120 / 1000));
+}
+
+// Sample once in local coordinates. The compositor interpolates only
+// transforms, with no layout reads or writes on individual display frames.
+function actionFlightFrames(startRect, path, timings, origin = startRect, shadows = []) {
+  const placement = (rect) => ({
+    x: rect.left - origin.left + (rect.width - origin.width) / 2,
+    y: rect.top - origin.top + (rect.height - origin.height) / 2,
+    rotation: rect.rotation || 0,
+    scale: rect.scale ?? actionOverlayTargetScale(origin, rect)
+  });
+  const from = placement(startRect);
+  const to = placement(path.targetRect);
+  const frames = [];
+  const add = (offset, pose, elevation) => {
+    frames.push({ offset, transform: actionOverlayTransform(pose) });
+    // Counter the card's angle to keep the light fixed above the table.
+    const angle = pose.rotation * Math.PI / 180;
+    const drop = 19 * elevation / pose.scale;
+    shadows.push({
+      offset, opacity: .34 * elevation,
+      transform: `translate3d(${drop * Math.sin(angle)}px, ${drop * Math.cos(angle)}px, 0) scale(${1 + .12 * elevation})`
+    });
+  };
+
+  const duration = actionFlightDuration(path, timings);
+  const miss = path.deflectRect;
+  const end = miss ? placement(miss) : to;
+  const direction = Math.sign(to.x - end.x) || 1;
+  if (miss) {
+    // Catch the edge at a visible angle, leaving the top of the stack exposed
+    // on either phone. Keep the rebound clear of the stat strip above it.
+    end.y += miss.height * (from.y > end.y ? .20 : .10);
+    end.x += clamp((to.x - end.x) * .12, -4, 4);
+    end.rotation = direction * 5;
+  }
+  const approach = miss ? timings.misplayDeflectAt : duration;
+  const steps = flightSteps(approach);
+  const dx = end.x - from.x;
+  const dy = end.y - from.y;
+  const lift = Math.min(37, Math.hypot(dx, dy) * .15);
+  const discard = path.discard;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    // A play rises, squares up and drops onto the stack. A discard banks
+    // sideways in a low flick, keeping its momentum through the reveal.
+    const pickup = 6.75 * t * (1 - t) ** 2;
+    const travel = discard ? t : Math.min(1, t / .93);
+    // A missed play still carries momentum when the leading edge catches.
+    const p = miss ? t * t * (2.27 - 1.27 * t)
+      : smoothStep(travel * (1 - (discard ? .12 : .44) * (1 - travel)));
+    const arc = 4 * p * (1 - p);
+    const height = discard ? .38 * arc : (miss ? 2.6 : 4) * t * (1 - t);
+    const turn = smoothStep(Math.min(1, t * 2.1));
+    const shrink = smoothStep(clamp((t - .28) / .72, 0, 1));
+    const bank = discard ? 12 * arc : 3 * pickup;
+    add(t * (approach / duration), {
+      x: from.x + dx * p + (discard ? clamp(dx * .18, -30, 30) * arc : 0),
+      y: from.y + dy * p + clamp(dy * .14, -16, 12) * pickup - lift * height,
+      rotation: from.rotation + (end.rotation - from.rotation) * turn + Math.sign(dx) * bank,
+      scale: from.scale + (end.scale - from.scale) * shrink + (discard ? .025 : .085) * pickup
+    }, height * smoothStep(clamp((t - .2) / .22, 0, 1)));
   }
 
-  moveActionCardOverlay(overlay, startRect, path.deflectRect, timings.misplayFirstLeg);
-  const deflectTimer = window.setTimeout(() => {
-    arcActionCardOverlay(overlay, startRect, path.targetRect, timings.misplaySecondLeg);
-  }, timings.misplayDeflectAt);
-  timers?.push(deflectTimer);
-  return timings.misplayDeflectAt + timings.misplaySecondLeg;
+  if (miss) {
+    const fallSteps = flightSteps(timings.misplaySecondLeg);
+    const skid = clamp((to.x - end.x) * .1, -3.3, 3.3);
+    for (let i = 1; i <= fallSteps; i++) {
+      const t = i / fallSteps;
+      // Skid a few pixels during contact, then tip and slide down to the row.
+      // The lateral motion leads the fall. Ease off just before the pile.
+      const u = Math.max(0, (t - .135) / .865);
+      const p = smoothStep(u);
+      const pressure = t < .135 ? smoothStep(t / .135) : 1 - p;
+      const bank = 6.75 * t * (1 - t) ** 2;
+      const gravity = u * u * (2 - u) + u ** 6 * (1 - u);
+      add((approach + timings.misplaySecondLeg * t) / duration, {
+        x: end.x + (to.x - end.x) * p + skid * pressure,
+        y: end.y + (to.y - end.y) * gravity + 2 * pressure - 5 * bank,
+        rotation: end.rotation * (1 - p) + direction * (7 * bank + 1.5 * pressure),
+        scale: end.scale + (to.scale - end.scale) * p - .015 * pressure
+      }, .34 * bank);
+    }
+  }
+  return frames;
 }
 
-function moveActionCardOverlay(overlay, startRect, targetRect, durationMs) {
-  const rotation = Number(targetRect.rotation) || 0;
-  const scale = actionOverlayTargetScale(startRect, targetRect);
-  overlay.style.transitionDuration = `${durationMs}ms`;
-  overlay.style.left = `${targetRect.left + targetRect.width / 2 - startRect.width / 2}px`;
-  overlay.style.top = `${targetRect.top + targetRect.height / 2 - startRect.height / 2}px`;
-  overlay.style.transform = `rotate(${rotation}deg) scale(${scale})`;
+function animateFlight(overlay, frames, timing, onLand) {
+  const finalFrame = timing.direction === "reverse" ? frames[0] : frames[frames.length - 1];
+  overlay.style.transition = "none";
+  overlay.style.transform = finalFrame.transform;
   overlay.classList.add("is-moving");
-}
-
-function moveReplayActionCardOverlay(overlay, startRect, targetRect, durationMs) {
-  const target = actionOverlayTargetPlacement(startRect, targetRect);
-  overlay.style.transitionDuration = `${durationMs}ms`;
-  overlay.style.transform = actionOverlayTransform({
-    x: target.left - startRect.left,
-    y: target.top - startRect.top,
-    rotation: target.rotation,
-    scale: target.scale
-  });
-  overlay.classList.add("is-moving");
+  // Keep the landing pose until the browser delivers the finish event.
+  const flight = overlay.animate?.(frames, { ...timing, fill: "backwards" });
+  const finish = () => {
+    if (overlay.isConnected) onLand?.();
+  };
+  if (flight) flight.onfinish = finish;
+  else window.setTimeout(finish, 0);
+  return flight;
 }
 
 function actionOverlayTransform({ x, y, rotation, scale }) {
   return `translate3d(${x}px, ${y}px, 0) rotate(${Number(rotation) || 0}deg) scale(${scale ?? 1})`;
 }
 
-function arcActionCardOverlay(overlay, startRect, targetRect, durationMs) {
-  const current = currentActionOverlayPlacement(overlay);
-  const target = actionOverlayTargetPlacement(startRect, targetRect);
-  const distance = Math.hypot(target.left - current.left, target.top - current.top);
-  const lift = Math.min(150, Math.max(MISPLAY_ARC_LIFT_PX, distance * 0.28));
-  const control = {
-    left: current.left + (target.left - current.left) * 0.42,
-    top: Math.min(current.top, target.top) - lift
-  };
-  const startedAt = performance.now();
-  overlay.style.transition = "none";
-
-  function step(now) {
-    const progress = clamp((now - startedAt) / durationMs, 0, 1);
-    const eased = easeOutCubic(progress);
-    const left = quadraticBezier(current.left, control.left, target.left, eased);
-    const top = quadraticBezier(current.top, control.top, target.top, eased);
-    const scale = current.scale + (target.scale - current.scale) * eased;
-    const rotation = current.rotation + (target.rotation - current.rotation) * eased;
-    overlay.style.left = `${left}px`;
-    overlay.style.top = `${top}px`;
-    overlay.style.transform = `rotate(${rotation}deg) scale(${scale})`;
-    if (progress < 1) {
-      requestAnimationFrame(step);
-    }
-  }
-
-  requestAnimationFrame(step);
-}
-
-function currentActionOverlayPlacement(overlay) {
-  const styles = getComputedStyle(overlay);
-  return {
-    left: cssPixels(styles.left),
-    top: cssPixels(styles.top),
-    scale: transformScale(styles.transform),
-    rotation: transformRotation(styles.transform)
-  };
-}
-
-function actionOverlayTargetPlacement(startRect, targetRect) {
-  return {
-    left: targetRect.left + targetRect.width / 2 - startRect.width / 2,
-    top: targetRect.top + targetRect.height / 2 - startRect.height / 2,
-    scale: actionOverlayTargetScale(startRect, targetRect),
-    rotation: Number(targetRect.rotation) || 0
-  };
-}
-
 function actionOverlayTargetScale(startRect, targetRect) {
-  const rotation = Math.abs((Number(targetRect.rotation) || 0) % 180);
-  if (Math.abs(rotation - 90) < 0.01) {
-    return clamp(targetRect.height / startRect.width, 0.28, 0.72);
-  }
-  return clamp(targetRect.height / startRect.height, 0.28, 0.54);
-}
-
-function transformScale(transform) {
-  if (!transform || transform === "none") return 1;
-  const values = transform.match(/matrix\(([^)]+)\)/)?.[1]?.split(",").map(Number);
-  if (!values || values.length < 2) return 1;
-  return Math.hypot(values[0], values[1]);
-}
-
-function transformRotation(transform) {
-  if (!transform || transform === "none") return 0;
-  const values = transform.match(/matrix\(([^)]+)\)/)?.[1]?.split(",").map(Number);
-  if (!values || values.length < 2) return 0;
-  return Math.atan2(values[1], values[0]) * 180 / Math.PI;
-}
-
-function quadraticBezier(start, control, end, t) {
-  const inverse = 1 - t;
-  return inverse * inverse * start + 2 * inverse * t * control + t * t * end;
-}
-
-function easeOutCubic(t) {
-  return 1 - Math.pow(1 - t, 3);
+  return targetRect.height / startRect.height;
 }
 
 function finishActionOverlay(animation, overlay) {
+  if (!overlay.isConnected) return;
   overlay.remove();
   animation.ghost?.remove();
   unhideReplayActionDestination(animation.destElement);
   if (state.liveActionAnimation?.key === animation.key) {
     state.liveActionAnimation = null;
+    if (animation.deferCounts) updateDiscardCounts();
+    if (!state.room) return;
+    renderTableControls(tableDisplayRoom());
+    renderDiscard(tableDisplayRoom());
   }
   if (!animation.replacement && state.room) {
     ensureReplayOpenAtLatest();
@@ -3282,15 +3567,7 @@ function finishActionOverlay(animation, overlay) {
       render();
     }
   }
-  window.requestAnimationFrame(() => {
-    animateReplacementDraw(animation);
-  });
-}
-
-function animateReplacementDraw(snapshot) {
-  const replacement = snapshot.replacement;
-  if (!replacement) return;
-  animateDrawIntoHand(snapshot.key, replacement);
+  if (animation.replacement) animateDrawIntoHand(animation.key, animation.replacement);
 }
 
 function animateReplayReplacementDraw(key, seat, card) {
@@ -3304,6 +3581,8 @@ function animateReplayReplacementDraw(key, seat, card) {
 }
 
 function animateDrawIntoHand(key, replacement) {
+  const pending = state.pendingDrawAnimation;
+  if (pending?.key !== key) return;
   const surface = replacement.seat === state.mySeat ? selfHand : opponentHand;
   const targetElement = cardElementById(surface, replacement.card.id);
   const sourceRect = deckSourceRect();
@@ -3318,28 +3597,49 @@ function animateDrawIntoHand(key, replacement) {
     return;
   }
 
-  const startRect = centeredRect(sourceRect, targetRect.width, targetRect.height);
+  const startRect = {
+    ...centeredRect(sourceRect, targetRect.width, targetRect.height),
+    scale: sourceRect.height / targetRect.height
+  };
   const overlay = createDrawCardOverlay(replacement, startRect);
+  pending.overlay = overlay;
   document.body.append(overlay);
-  overlay.getBoundingClientRect();
-
-  window.requestAnimationFrame(() => {
-    moveDrawCardOverlay(overlay, targetRect);
+  const frames = drawFlightFrames(startRect, targetRect);
+  animateFlight(overlay, frames, { duration: DRAW_CARD_MOVE_MS }, () => {
+    if (state.pendingDrawAnimation === pending) clearPendingDrawAnimation(key);
   });
+}
 
-  window.setTimeout(() => {
-    clearPendingDrawAnimation(key);
-    overlay.classList.add("is-settled");
-    window.setTimeout(() => {
-      overlay.remove();
-    }, 180);
-  }, DRAW_CARD_MOVE_MS);
+// A draw leaves the deck along the row and fans into the hand. Let it grow
+// early so its last few frames are mostly movement, with a level landing.
+function drawFlightFrames(startRect, targetRect) {
+  const dx = targetRect.left - startRect.left;
+  const dy = targetRect.top - startRect.top;
+  const bow = clamp(dx * .12, -22, 22);
+  const lift = clamp(dy * .10, -24, 24);
+  const frames = [];
+  const steps = flightSteps(DRAW_CARD_MOVE_MS);
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const p = smoothStep(t * (1 + .38 * (1 - t)));
+    const arc = 4 * p * (1 - p);
+    frames.push({
+      opacity: smoothStep(Math.min(1, t * 5)),
+      transform: actionOverlayTransform({
+        x: dx * p + bow * arc,
+        y: dy * p - lift * arc,
+        rotation: targetRect.rotation * smoothStep(t) + Math.sign(dx) * 4 * arc,
+        scale: 1 - (1 - startRect.scale) * (1 - t) ** 2
+      })
+    });
+  }
+  return frames;
 }
 
 function createDrawCardOverlay(replacement, rect) {
   const overlay = document.createElement("article");
   overlay.className = "draw-card-overlay";
-  placeDrawCardOverlay(overlay, rect, 0.42);
+  placeActionCardOverlay(overlay, rect);
   const concealed = replacement.concealed || !cardHasDetails(replacement.card);
   const visual = concealed
     ? createCardBack({ revealImmediately: true })
@@ -3351,25 +3651,8 @@ function createDrawCardOverlay(replacement, rect) {
   return overlay;
 }
 
-function moveDrawCardOverlay(overlay, targetRect) {
-  overlay.style.left = `${targetRect.left}px`;
-  overlay.style.top = `${targetRect.top}px`;
-  overlay.style.width = `${targetRect.width}px`;
-  overlay.style.height = `${targetRect.height}px`;
-  overlay.style.transform = `rotate(${targetRect.rotation}deg) scale(1)`;
-  overlay.classList.add("is-moving");
-}
-
-function placeDrawCardOverlay(overlay, rect, scale) {
-  overlay.style.left = `${rect.left}px`;
-  overlay.style.top = `${rect.top}px`;
-  overlay.style.width = `${rect.width}px`;
-  overlay.style.height = `${rect.height}px`;
-  overlay.style.transform = `rotate(${rect.rotation}deg) scale(${scale})`;
-}
-
 function deckSourceRect() {
-  const source = deckCount.closest(".deck-tile");
+  const source = deckTile.querySelector(".deck rect") || deckTile.querySelector(".icon") || deckTile;
   if (!source) return null;
   return rectSnapshot(source.getBoundingClientRect());
 }
@@ -3387,6 +3670,20 @@ function centeredRect(sourceRect, width, height) {
 function clearPendingDrawAnimation(key, options = {}) {
   if (!state.pendingDrawAnimation) return;
   if (key && state.pendingDrawAnimation.key !== key) return;
+  // A concurrent gesture suppresses the normal re-render of that hand.
+  // Reveal the real card before withdrawing its travelling copy.
+  const pending = state.pendingDrawAnimation;
+  const own = pending.seat === state.mySeat;
+  const arrived = cardElementById(own ? selfHand : opponentHand, pending.cardId);
+  if (arrived) {
+    arrived.classList.remove("draw-pending");
+    if (!replayIsOpen()) {
+      const enabled = own ? canArrangeOwnCards() : canSelectOpponentCards();
+      arrived.tabIndex = enabled ? 0 : -1;
+      arrived.setAttribute("aria-disabled", String(!enabled));
+    }
+  }
+  pending.overlay?.remove();
   state.pendingDrawAnimation = null;
   if (options.update !== false && state.room) {
     ensureReplayOpenAtLatest();
@@ -3414,7 +3711,7 @@ function fireworkTargetRect(color) {
   if (!target) return null;
   return {
     ...rectSnapshot(target.getBoundingClientRect()),
-    rotation: 90
+    rotation: 0
   };
 }
 
@@ -3423,7 +3720,7 @@ function fireworkElementForColor(color) {
 }
 
 function discardElementForCard(cardId) {
-  return [...document.querySelectorAll(".mini-card")].find((element) => element.dataset.cardId === cardId);
+  return [...document.querySelectorAll(".discard-row .mini-card")].find((element) => element.dataset.cardId === cardId);
 }
 
 function discardBucketForCard(card, room = tableDisplayRoom()) {
@@ -3495,18 +3792,11 @@ function markSeenCards(room = state.room) {
 
 function clearMissingSelections() {
   if (!state.room) return;
-  const allValidIds = new Set();
   for (const player of state.room.players) {
     const validIds = new Set(player.hand.map((card) => card.id));
-    validIds.forEach((id) => allValidIds.add(id));
     state.selectedCards[player.seat] = selectedCardIds(player.seat).filter((id) => validIds.has(id));
     state.peerSelectedCards[player.seat] = peerSelectedCardIds(player.seat).filter((id) => validIds.has(id));
   }
-  Object.keys(state.selectionExitKinds).forEach((cardId) => {
-    if (!allValidIds.has(cardId)) {
-      clearSelectionExit(cardId);
-    }
-  });
   pruneLocalLayouts();
 }
 
@@ -3517,7 +3807,7 @@ function applySharedSelection() {
   ].join("|");
   if (selectionKey === state.appliedClueSelectionKey) return;
 
-  clearPeerSelection();
+  state.peerSelectedCards = { A: [], B: [] };
   state.appliedClueSelectionKey = selectionKey;
   for (const selection of sharedSelectionsForView()) {
     const player = playerForSeat(selection.seat);
@@ -3529,10 +3819,14 @@ function applySharedSelection() {
       ...selectedIds
     ]);
   }
+  return true;
 }
 
 function sharedSelectionsForView() {
-  return [state.room?.clueSelection, state.room?.cluePreview]
+  // The giver already sees their current local draft. Echoing an older
+  // preview would briefly turn a deselected card back on.
+  const preview = state.room?.cluePreview;
+  return [state.room?.clueSelection, preview?.seat === state.mySeat ? preview : null]
     .filter((selection) => selection && selection.cardIds.length > 0);
 }
 
@@ -3543,16 +3837,6 @@ function selectionKeyPart(selection) {
 
 function uniqueIds(ids) {
   return [...new Set(ids)];
-}
-
-function clearPeerSelection() {
-  Object.values(state.peerSelectedCards).forEach((cardIds) => {
-    queueSelectionExit(cardIds, "other");
-  });
-  state.peerSelectedCards = { A: [], B: [] };
-  if (state.appliedClueSelectionKey) {
-    state.appliedClueSelectionKey = "";
-  }
 }
 
 function hasSelectedOpponentCards() {
@@ -3581,13 +3865,30 @@ function canSelectOwnCards() {
   return canArrangeOwnCards() && state.room.turnSeat === state.mySeat;
 }
 
-function renderDiscard(room) {
-  const cards = room.discard.slice(-30);
+function renderDiscard(room, animate = !replayIsOpen() || Boolean(state.replay.actionAnimation)) {
+  const flight = state.liveActionAnimation || state.replay.actionAnimation;
+  // A needed copy becomes safe only when the new firework touches down.
+  if (flight?.result?.type === "firework" && room.lastResult?.cardId === flight.result.cardId) {
+    const retired = inspectDiscards.querySelector(".last-result-highlight");
+    if (retired) {
+      retired.classList.remove("last-result-highlight");
+      state.discardRenderKey = null;
+    }
+    return;
+  }
+  const cards = room.discard;
   const renderKey = discardRenderKey(room, cards);
   if (renderKey === state.discardRenderKey) return;
   state.discardRenderKey = renderKey;
 
   const existingElements = discardElementsByCardId();
+  const shifts = [];
+  cancelDiscardShifts();
+  if (animate) {
+    for (const card of existingElements.values()) {
+      if (card.animate) shifts.push({ card, pile: card.parentElement, rect: card.getBoundingClientRect() });
+    }
+  }
   const needed = [];
   const spent = [];
   for (const card of cards) {
@@ -3600,6 +3901,116 @@ function renderDiscard(room) {
   }
   syncDiscardChildren(neededDiscardPile, needed);
   syncDiscardChildren(spentDiscardPile, spent);
+  for (const pile of [neededDiscardPile, spentDiscardPile]) {
+    pile.style.setProperty("--spaces", Math.max(1, pile.children.length - 1));
+  }
+  // The destination has to exist to measure it. Announce its count only
+  // once the card touches down (or an interruption settles the table).
+  if (state.liveActionAnimation) state.liveActionAnimation.deferCounts = true;
+  else updateDiscardCounts();
+  inspectDiscards.disabled = !cards.length;
+  inspectDiscards.setAttribute("aria-label", `Discards, ${needed.length} needed, ${spent.length} safe`);
+  // Keep the latest discard in view and in bounds for the landing animation.
+  alignDiscardRows();
+  // Batch measurements before attaching transfer copies or starting animations.
+  if (shifts.length) {
+    const edges = new Map([neededDiscardPile, spentDiscardPile].map((pile) => [pile, pile.getBoundingClientRect().left]));
+    for (const shift of shifts) {
+      if (shift.card.isConnected) shift.after = shift.card.getBoundingClientRect();
+    }
+    for (const shift of shifts) {
+      if (shift.after) animateDiscardShift(shift, edges);
+    }
+  }
+  if (discardSheet.open) renderDiscardSheet(room);
+}
+
+function updateDiscardCounts() {
+  setStatText(document.querySelector("#neededCount"), neededDiscardPile.children.length);
+  setStatText(document.querySelector("#spentCount"), spentDiscardPile.children.length);
+}
+
+function alignDiscardRows() {
+  for (const pile of [neededDiscardPile, spentDiscardPile]) {
+    pile.scrollLeft = pile.scrollWidth;
+    pile.classList.toggle("has-overflow", pile.scrollWidth > pile.clientWidth);
+  }
+}
+
+if (window.ResizeObserver) {
+  const pileObserver = new ResizeObserver(alignDiscardRows);
+  pileObserver.observe(neededDiscardPile);
+  pileObserver.observe(spentDiscardPile);
+}
+
+const discardShifts = new Map();
+
+function cancelDiscardShifts() {
+  for (const [animation, copy] of discardShifts) {
+    animation.cancel();
+    copy?.remove();
+  }
+  discardShifts.clear();
+}
+
+function shiftDiscard(element, frames, copy = null) {
+  const animation = element.animate(frames, { duration: 245, easing: "cubic-bezier(.18,.72,.28,1)" });
+  discardShifts.set(animation, copy);
+  animation.onfinish = animation.oncancel = () => {
+    discardShifts.delete(animation);
+    copy?.remove();
+  };
+}
+
+// Move existing discards by their actual displacement, including any scroll
+// to fit the most recent discard. A transfer can cross two clipping regions.
+function animateDiscardShift({ card, pile, rect: before, after }, edges) {
+  const dx = before.left - after.left;
+  const dy = before.top - after.top;
+  if (Math.abs(dx) + Math.abs(dy) < 1) return;
+  if (pile === card.parentElement) {
+    if (Math.max(before.right, after.right) < edges.get(pile)) return;
+    shiftDiscard(card, [{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }]);
+    return;
+  }
+  const visible = (rect, pile) => rect.left >= edges.get(pile) - 1;
+  if (!visible(after, card.parentElement)) return;
+  if (!visible(before, pile)) {
+    shiftDiscard(card, [{ opacity: 0 }, { opacity: 1 }]);
+    return;
+  }
+  const copy = card.cloneNode(true);
+  copy.className = "mini-card transfer";
+  copy.setAttribute("aria-hidden", "true");
+  Object.assign(copy.style, {
+    position: "fixed", left: `${after.left}px`, top: `${after.top}px`, width: `${after.width}px`
+  });
+  document.body.append(copy);
+  shiftDiscard(copy, [
+    { transform: `translate(${dx}px, ${dy}px)` },
+    { transform: `translate(${dx * .5}px, ${dy * .5 - 8}px)` },
+    { transform: "none" }
+  ], copy);
+  shiftDiscard(card, [{ opacity: 0 }, { opacity: 0 }]);
+}
+
+function renderDiscardSheet(room) {
+  const contents = document.querySelector("#discardContents");
+  const colors = (room.colors || COLORS).map((color) => color.id);
+  const cards = [...room.discard].sort((a, b) =>
+    colors.indexOf(a.color) - colors.indexOf(b.color) || a.rank - b.rank
+  );
+  contents.replaceChildren();
+  for (const group of ["Needed", "Safe"]) {
+    const pile = cards.filter((card) => isDiscardStillNeeded(card, room) === (group === "Needed"));
+    if (!pile.length) continue;
+    const heading = document.createElement("h3");
+    heading.textContent = `${group} · ${pile.length}`;
+    const grid = document.createElement("div");
+    grid.className = "discard-grid";
+    grid.replaceChildren(...pile.map((card) => createMiniCard(card)));
+    contents.append(heading, grid);
+  }
 }
 
 function discardRenderKey(room, cards) {
@@ -3616,6 +4027,7 @@ function discardRenderKey(room, cards) {
 function createMiniCard(card, highlighted = false) {
   const item = document.createElement("div");
   item.className = "mini-card";
+  item.setAttribute("role", "img");
   updateMiniCard(item, card, highlighted);
   item.replaceChildren(createCardFace(card, { revealImmediately: true }));
   return item;
@@ -3631,7 +4043,7 @@ function updateMiniCard(item, card, highlighted = false) {
 
 function discardElementsByCardId() {
   const elements = new Map();
-  document.querySelectorAll(".mini-card").forEach((element) => {
+  document.querySelectorAll(".discard-row .mini-card").forEach((element) => {
     if (element.dataset.cardId) {
       elements.set(element.dataset.cardId, element);
     }
@@ -3680,18 +4092,19 @@ function colorLabel(colorId) {
 
 function turnStatusText(isMyTurn) {
   if (state.room?.status === "ended") {
-    return `Game Over ${state.room.score}/${state.room.maxScore}`;
+    return `Game over ${state.room.score}/${state.room.maxScore}`;
   }
   if (state.room?.finalTurnsRemaining !== null && state.room?.finalTurnsRemaining !== undefined) {
-    return isMyTurn ? "Final turn" : `Final turns: ${state.room.finalTurnsRemaining}`;
+    return isMyTurn ? "Your final turn" : "Their final turn";
   }
-  return isMyTurn ? "Your Turn" : "Their Turn";
+  return isMyTurn ? "Your turn" : "Their turn";
 }
 
 function setConnection(isOnline) {
   state.isOnline = isOnline;
   gameView.dataset.connection = isOnline ? "online" : "offline";
   updateRoomCodeLabel();
+  updateActionButtons();
 }
 
 function showToast(message) {

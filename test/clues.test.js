@@ -272,7 +272,7 @@ test("rainbow-only selections can be clued as absent colors only", async (t) => 
   });
 
   assert.equal(presentColorClue.response.status, 400, JSON.stringify(presentColorClue.body));
-  assert.equal(presentColorClue.body.error, `Select all ${invalidRainbowRoom.match.presentColor[0].toUpperCase()}${invalidRainbowRoom.match.presentColor.slice(1)}s.`);
+  assert.equal(presentColorClue.body.error, `Select all ${invalidRainbowRoom.match.presentColor}s.`);
 });
 
 test("live clue previews do not clear the previous committed clue", async (t) => {

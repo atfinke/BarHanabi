@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#151c20">
+    <meta name="theme-color" content="#0a1020">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Bar Hanabi">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,12 +13,17 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/app-icon-180.png">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/app-icon-192.png">
+    <link rel="preload" href="/assets/type/manrope.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/assets/cards/back.webp" as="image">
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <main class="app-shell">
       <section class="setup" id="setupView">
         <div class="setup-title">
+          <picture>
+            <img class="festival" src="/assets/festival.svg" width="480" height="286" alt="">
+          </picture>
           <h1>Bar Hanabi</h1>
         </div>
 
@@ -51,10 +56,10 @@
               <span>Rainbow</span>
             </label>
           </div>
-          <button class="primary-button" id="createRoomButton" type="button">Create Game</button>
+          <button class="primary-button" id="createRoomButton" type="button">Create game</button>
           <form class="join-form" id="joinForm">
             <div class="join-row">
-              <input id="roomCodeInput" name="room" autocomplete="off" inputmode="latin" maxlength="4" aria-label="Game Code" placeholder="Game Code">
+              <input id="roomCodeInput" enterkeyhint="go" name="room" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="Game code" placeholder="Game code">
               <button type="submit">Join</button>
             </div>
           </form>
@@ -63,17 +68,19 @@
 
       <section class="game hidden" id="gameView">
         <header class="top-bar">
-          <div class="top-title">
+          <div class="top-title" aria-live="polite">
+            <button type="button" class="final-link hidden" id="finalLink" aria-haspopup="dialog"></button>
             <button class="room-code-button" id="roomCodeLabel" type="button" aria-label="Copy room link" title="Copy room link"></button>
           </div>
           <strong
             class="turn-title"
             id="turnStatus"
+            aria-live="polite"
             role="button"
             tabindex="0"
             aria-label="Double tap to switch player"
             title="Double tap to switch player"
-          >Their Turn</strong>
+          >Their turn</strong>
           <div class="top-actions">
             <button
               class="settings-button"
@@ -92,14 +99,16 @@
           </div>
         </header>
 
-        <section class="player-area opponent-area">
-          <div class="clue-label" id="opponentClueLabel" hidden></div>
-          <button class="hand-flip-button hidden" id="opponentFlipButton" type="button" aria-label="Flip opponent hand replay view">Flip</button>
+        <section class="player-area opponent-area" aria-label="Partner">
+          <header class="hand-header">
+            <div class="clue-label" id="opponentClueLabel" aria-live="polite" hidden></div>
+            <button class="hand-flip-button hidden" id="opponentFlipButton" type="button" aria-label="Flip opponent hand replay view"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4" width="8" height="16" rx="1.5"/><path d="M5 8C0 9 0 15 6 16m13-8c5 1 5 7-1 8M4 13l2 3-3 1m17-4-2 3 3 1"/></svg></button>
+          </header>
           <div class="hand-surface opponent-hand" id="opponentHand" aria-label="Visible hand"></div>
         </section>
 
         <section class="table-state">
-          <section class="score-strip" aria-label="Game state">
+          <section class="stat-strip" aria-label="Game state">
             <button
               class="deck-tile"
               id="deckTile"
@@ -110,14 +119,17 @@
               aria-haspopup="dialog"
               disabled
             >
+              <svg class="icon deck" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="6" width="13" height="16" rx="2"/><path d="M4 17V4a2 2 0 0 1 2-2h10"/></svg>
               <span>Deck</span>
               <strong id="deckCount">0</strong>
             </button>
             <div>
+              <svg class="icon hints" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M9 15c0-3-4-3-4-7a7 7 0 0 1 14 0c0 4-4 4-4 7Z"/></svg>
               <span>Hints</span>
               <strong id="hintCount">8</strong>
             </div>
             <div>
+              <svg class="icon bombs" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="14" r="7.5"/><path d="M14 7l2-2 3 3-2 2m1-4 2-2m-3-2v1m5 4h-1M6 14q0-2 2-3"/></svg>
               <span>Bombs</span>
               <strong id="bombCount">0</strong>
             </div>
@@ -125,47 +137,51 @@
 
           <section class="fireworks" id="fireworks" aria-label="Fireworks"></section>
 
-          <section class="discard-row" aria-label="Discard pile">
-            <div class="discard-buckets">
-              <div class="discard-bucket">
-                <div class="mini-cards" id="neededDiscardPile" aria-label="Needed discards"></div>
-              </div>
-              <div class="discard-bucket">
-                <div class="mini-cards" id="spentDiscardPile" aria-label="Safe discards"></div>
-              </div>
-            </div>
-          </section>
+          <button class="discard-row" type="button" id="inspectDiscards" aria-haspopup="dialog" aria-label="Inspect discards">
+            <span class="discard-buckets">
+              <span class="discard-bucket">
+                <span class="pile-label">Needed <b id="neededCount">0</b></span>
+                <span class="mini-cards" id="neededDiscardPile" aria-label="Needed discards"></span>
+              </span>
+              <span class="discard-bucket">
+                <span class="pile-label">Safe <b id="spentCount">0</b></span>
+                <span class="mini-cards" id="spentDiscardPile" aria-label="Safe discards"></span>
+              </span>
+            </span>
+          </button>
         </section>
 
-        <section class="player-area self-area">
-          <div class="clue-label" id="selfClueLabel" hidden></div>
-          <button class="hand-flip-button hidden" id="selfFlipButton" type="button" aria-label="Flip own hand replay view">Flip</button>
+        <section class="player-area self-area" aria-label="You">
+          <header class="hand-header">
+            <div class="clue-label" id="selfClueLabel" aria-live="polite" hidden></div>
+            <button class="hand-flip-button hidden" id="selfFlipButton" type="button" aria-label="Flip own hand replay view"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="4" width="8" height="16" rx="1.5"/><path d="M5 8C0 9 0 15 6 16m13-8c5 1 5 7-1 8M4 13l2 3-3 1m17-4-2 3 3 1"/></svg></button>
+          </header>
           <div class="hand-surface self-hand" id="selfHand" aria-label="Hidden hand"></div>
         </section>
 
         <div class="area-actions self-controls">
-          <button type="button" id="selfPlayButton">Play</button>
-          <button type="button" id="selfDiscardButton">Discard</button>
-          <button type="button" id="clueButton">Clue</button>
-          <div class="rotation-wheel hidden" id="rotationWheel" aria-label="Rotate selected card" title="Rotate selected card">
+          <button type="button" id="selfPlayButton"><svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3M5 10l7-7 7 7M5 21h14"/></svg>Play</button>
+          <button type="button" id="selfDiscardButton"><svg class="icon discard" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M5 6l1 15h12l1-15M9 6V3h6v3m-5 5v5m4-5v5"/></svg>Discard</button>
+          <button type="button" id="clueButton"><svg class="icon clue" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2c-.7 6.3-1.9 8.7-9 10 7.1 1.1 8.3 3.6 9 10 .8-6.4 2-8.9 9-10-7-1.3-8.2-3.7-9-10ZM20 2v4m-2-2h4"/></svg><span id="clueActionLabel">Clue</span></button>
+          <div class="rotation-wheel hidden" id="rotationWheel" title="Turn to rotate · Tap center to reset" aria-description="Tap the center to reset" role="slider" tabindex="-1" aria-valuemin="-145" aria-valuemax="145" aria-valuenow="0" aria-label="Rotate selected card">
             <div class="rotation-wheel-track" aria-hidden="true">
-              <div class="rotation-wheel-spoke"></div>
+              <span id="rotationReading" aria-hidden="true"></span>
               <div class="rotation-wheel-knob"></div>
             </div>
           </div>
 
           <section class="replay-panel hidden" id="replayPanel" aria-label="Replay controls">
-            <button type="button" id="replayPreviousButton" aria-label="Previous replay event">Prev</button>
+            <button type="button" id="replayPreviousButton" aria-label="Previous replay event"><svg class="icon prev" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
             <input id="replayTimeline" type="range" min="0" max="0" value="0" aria-label="Replay timeline">
-            <button type="button" id="replayNextButton" aria-label="Next replay event">Next</button>
-            <button type="button" id="replayCsvButton" aria-label="Download replay CSV">CSV</button>
+            <button type="button" id="replayNextButton" aria-label="Next replay event"><svg class="icon next" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+            <button type="button" id="replayCsvButton" aria-label="Download replay CSV" title="Download CSV"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 16v4h16v-4"/></svg></button>
           </section>
         </div>
       </section>
 
       <div class="clue-chooser hidden" id="clueChooser" role="dialog" aria-modal="true" aria-labelledby="clueChooserTitle">
         <div class="clue-chooser-panel">
-          <h2 id="clueChooserTitle">Choose clue</h2>
+          <h2 class="sr-only" id="clueChooserTitle">Choose clue</h2>
           <div class="clue-chooser-options" id="clueChooserOptions"></div>
           <button class="clue-chooser-cancel" type="button" id="clueChooserCancel">Cancel</button>
         </div>
@@ -175,8 +191,8 @@
         <div class="deck-reveal-panel">
           <div class="settings-popover-header deck-reveal-header">
             <div class="deck-reveal-title">
-              <h2 id="deckRevealTitle">Remaining Deck</h2>
-              <p id="deckRevealCount">0 cards</p>
+              <h2 id="deckRevealTitle">Deck</h2>
+              <p id="deckRevealCount">0</p>
             </div>
             <button class="settings-close-button" type="button" id="deckRevealCloseButton" aria-label="Close deck" title="Close deck"></button>
           </div>
@@ -190,25 +206,38 @@
             <h2 id="settingsPopoverTitle">Settings</h2>
             <button class="settings-close-button" type="button" id="settingsCloseButton" aria-label="Close settings" title="Close settings"></button>
           </div>
+          <div class="room-settings">
+            <button type="button" id="settingsRoomLink" aria-label="Copy room link">
+              <svg class="icon link" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 8H7a4 4 0 0 0 0 8h2m6 0h2a4 4 0 0 0 0-8h-2M8 12h8"/></svg>
+              <span id="settingsCode"></span>
+            </button>
+            <span id="roomPresence" role="status"></span>
+            <button type="button" id="switchSeatButton" aria-label="Switch seats">
+              <span id="seatName"></span><svg class="icon swap" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h16l-4-4m4 12H4l4 4"/></svg>
+            </button>
+          </div>
           <div class="settings-controls">
-            <button class="settings-action-button" type="button" id="resetButton">Restart</button>
-            <button class="settings-action-button danger-outline" type="button" id="forfeitButton">Forfeit</button>
+            <button class="settings-action-button" type="button" id="resetButton"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 2 7"/></svg><span id="restartLabel">Restart</span></button>
+            <button class="settings-action-button danger-outline" type="button" id="forfeitButton"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4c6-4 9 4 15 0v10c-6 4-9-4-15 0"/></svg>Forfeit</button>
             <label class="settings-toggle" for="autoCluePreviewToggle" title="Auto-send a clue when there is only one valid option">
-              <span>Auto Clue</span>
+              <svg class="icon clue" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2c-.7 6.3-1.9 8.7-9 10 7.1 1.1 8.3 3.6 9 10 .8-6.4 2-8.9 9-10-7-1.3-8.2-3.7-9-10ZM20 2v4m-2-2h4"/></svg>
+              <span>Auto clue</span>
               <input id="autoCluePreviewToggle" type="checkbox" aria-label="Auto clue">
               <span class="settings-toggle-track" aria-hidden="true">
                 <span class="settings-toggle-thumb"></span>
               </span>
             </label>
             <label class="settings-toggle" for="manualRotationToggle">
-              <span>Manual Rotation</span>
-              <input id="manualRotationToggle" type="checkbox" aria-label="Manual rotation">
+              <svg class="icon turn" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 6M5 3v5h5"/><rect x="9" y="8" width="6" height="9" rx=".6" transform="rotate(25 12 12)"/></svg>
+              <span>Rotation wheel</span>
+              <input id="manualRotationToggle" type="checkbox" aria-label="Rotation wheel">
               <span class="settings-toggle-track" aria-hidden="true">
                 <span class="settings-toggle-thumb"></span>
               </span>
             </label>
             <label class="settings-toggle replay-setting hidden" id="replayLayoutStepsSetting" for="replayLayoutStepsToggle">
-              <span>Replay Layout Steps</span>
+              <svg class="icon layout" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12 7 7M2 12l5 5M2 12h20M22 12l-5-5M22 12l-5 5M12 2v4m0 12v4"/></svg>
+              <span>Layout steps</span>
               <input id="replayLayoutStepsToggle" type="checkbox" aria-label="Replay layout steps">
               <span class="settings-toggle-track" aria-hidden="true">
                 <span class="settings-toggle-thumb"></span>
@@ -217,6 +246,37 @@
           </div>
         </div>
       </div>
+
+      <dialog id="confirmSheet" aria-labelledby="confirmTitle" aria-describedby="confirmDetail">
+        <h2 id="confirmTitle"></h2>
+        <p id="confirmDetail"></p>
+        <form method="dialog">
+          <button value="cancel" autofocus>Cancel</button>
+          <button id="confirmAction" value="accept"></button>
+        </form>
+      </dialog>
+
+      <dialog id="discardSheet" aria-labelledby="discardsTitle">
+        <header class="settings-popover-header">
+          <h2 id="discardsTitle">Discards</h2>
+          <form method="dialog"><button class="settings-close-button" aria-label="Close discards"></button></form>
+        </header>
+        <div id="discardContents"></div>
+      </dialog>
+
+      <dialog id="resultSheet" aria-labelledby="resultTitle">
+        <picture>
+          <img class="festival" src="/assets/festival.svg" width="480" height="286" alt="">
+        </picture>
+        <h2 id="resultTitle"></h2>
+        <div class="result-score"><strong id="finalScore"></strong><span id="maxScore"></span></div>
+        <div class="result-stacks" id="finalStacks"></div>
+        <div class="result-stats" id="resultStats"></div>
+        <form method="dialog">
+          <button class="primary-button" id="viewReplay">Replay</button>
+          <button type="button" id="playAgain">Rematch</button>
+        </form>
+      </dialog>
 
       <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
     </main>

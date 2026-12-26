@@ -646,7 +646,7 @@ function clueErrorLabel(clue) {
   if (clue.kind === "rank") {
     return `${clue.value}s`;
   }
-  return `${colorLabel(clue.value)}s`;
+  return `${colorLabel(clue.value).toLowerCase()}s`;
 }
 
 function clueSelectionLabel(clue, count) {
@@ -794,7 +794,7 @@ function endGameMessage(room, reason) {
     return `Perfect fireworks. ${score}`;
   }
   if (reason === "strikes") {
-    return `Third bomb hit. Game over. ${score}`;
+    return `Fuse blown. ${score}`;
   }
   if (reason === "forfeit") {
     return `Game forfeited. ${score}`;
@@ -1467,12 +1467,15 @@ function serveStatic(request, response) {
       ".js": "application/javascript; charset=utf-8",
       ".json": "application/json; charset=utf-8",
       ".png": "image/png",
+      ".webp": "image/webp",
+      ".woff2": "font/woff2",
+      ".svg": "image/svg+xml",
       ".webmanifest": "application/manifest+json; charset=utf-8"
     }[extension] || "application/octet-stream";
 
     response.writeHead(200, {
       "content-type": contentType,
-      "cache-control": "no-store"
+      "cache-control": extension === ".webp" ? "public, max-age=86400" : "no-store"
     });
     response.end(content);
   });

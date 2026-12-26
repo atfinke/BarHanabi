@@ -160,6 +160,7 @@ function fakeElement() {
     contains() { return false; },
     getBoundingClientRect() { return { left: 10, top: 10, width: 100, height: 100 }; },
     closest() { return fakeElement(); },
+    removeAttribute() {},
     setAttribute() {}
   };
   Object.defineProperty(el, "className", {
