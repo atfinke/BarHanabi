@@ -117,6 +117,7 @@ button:active:not(:disabled) { transform: scale(.975); }
 .setup-title picture { position: relative; }
 picture { display: block; }
 .festival { display: block; width: 100%; height: auto; }
+.sky { position: absolute; top: 0; left: 0; pointer-events: none; }
 .setup-title .festival {
   width: calc(100% + var(--page-x) * 2);
   margin: 0 calc(-1 * var(--page-x));

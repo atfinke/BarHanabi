@@ -66,6 +66,7 @@ const state = {
   discardRenderKey: "",
   fireworkRenderKey: "",
   liveActionAnimation: null,
+  finale: null,
   pendingDrawAnimation: null,
   toastTimer: null,
   clueChooserResolve: null,
@@ -833,6 +834,17 @@ function applyRoomState(nextRoom) {
     }
   }
   if (animation) state.liveActionAnimation = animation;
+  // An accessible, instantaneous move still has one audible/tactile result.
+  if (live && !animation && state.hasRenderedRoom && nextRoom.lastResult?.card &&
+      resultIdentity(nextRoom.lastResult) !== resultIdentity(previousTableRoom?.lastResult)) {
+    const result = nextRoom.lastResult;
+    window.tableFeedback?.play(isMissedPlayResult(result) ? "miss" : landingSound(result));
+  }
+  const previousClue = state.room?.clueSelection;
+  if (live && state.hasRenderedRoom && nextRoom.clueSelection?.committed &&
+      selectionKeyPart(nextRoom.clueSelection) !== selectionKeyPart(previousClue)) {
+    window.tableFeedback?.play("clue");
+  }
   if (nextRoom.turnId !== state.room?.turnId || nextRoom.status === "ended") {
     state.previewNumber = 0;
     state.selectedCards[opponentSeat()] = [];
@@ -1059,7 +1071,7 @@ function renderTableControls(tableRoom) {
   // Moves are legal as soon as the server accepts the preceding action.
   // Keep the visual handoff on the card's clock, including during SSE echoes.
   updateActionButtons();
-  if (state.liveActionAnimation) {
+  if (state.liveActionAnimation || state.finale) {
     if (gameView.dataset.turn !== "moving") gameView.dataset.departure = gameView.dataset.turn;
     gameView.dataset.turn = "moving";
     return;
@@ -1224,6 +1236,7 @@ function showResult() {
   closeDeckReveal({ immediate: true });
   resultSheet.dataset.outcome = room.endReason;
   resultSheet.showModal();
+  window.festival?.finale(room.completedSuits);
 }
 
 function renderReplayPanel() {
@@ -1299,7 +1312,7 @@ function resetReplayState(options = {}) {
 }
 
 function liveActionAnimationActive() {
-  return Boolean(state.liveActionAnimation || state.pendingDrawAnimation);
+  return Boolean(state.liveActionAnimation || state.pendingDrawAnimation || state.finale);
 }
 
 function ensureReplayOpenAtLatest() {
@@ -2767,6 +2780,7 @@ function selectCard(seat, cardId, options = {}) {
   }
 
   const current = selectedCardIds(seat);
+  if (options.multi || !current.includes(cardId)) window.tableFeedback?.play("pick");
   const nextSelectedCards = options.multi
     ? current.includes(cardId)
       ? current.filter((id) => id !== cardId)
@@ -2817,6 +2831,7 @@ function isPendingDrawCard(seat, cardId) {
 function cancelLiveFlight() {
   cancelDiscardShifts();
   const flight = state.liveActionAnimation;
+  state.finale = null;
   // A fast second move can take over before impact. Settle the first move's
   // counts before the new flight starts holding them for its own landing.
   if (flight && state.room) renderTableStats(state.room);
@@ -3350,6 +3365,7 @@ function animateActionResult(animation) {
   animation.overlay = overlay;
   document.body.append(overlay);
   revealActionOverlay(overlay, animation.concealed);
+  window.tableFeedback?.play("slide");
   const motion = moveActionResultOverlay(overlay, animation.startRect, path, () => finishActionOverlay(animation, overlay),
     ACTION_ANIMATION_TIMINGS);
   if (path.deflectRect && motion) trackMissContact(animation, motion, ACTION_ANIMATION_TIMINGS);
@@ -3376,7 +3392,9 @@ function trackMissContact(animation, motion, timings) {
     if (slot) {
       slot.animate?.([{ translate: "0 0" }, { translate: "0 1.5px", offset: .24 }, { translate: "0 0" }],
         { duration: 155, easing: "ease-out" });
+      window.tableFeedback?.strike?.(slot, bombCount, animation.overlay);
     }
+    if (state.liveActionAnimation === animation) window.tableFeedback?.play("miss");
   };
   window.requestAnimationFrame(contact);
 }
@@ -3586,6 +3604,11 @@ function actionOverlayTargetScale(startRect, targetRect) {
   return targetRect.height / startRect.height;
 }
 
+function landingSound(result) {
+  if (result.type === "discard") return "discard";
+  return result.card.rank === 5 ? "five" : "land";
+}
+
 function finishActionOverlay(animation, overlay) {
   if (!overlay.isConnected) return;
   overlay.remove();
@@ -3595,6 +3618,20 @@ function finishActionOverlay(animation, overlay) {
     state.liveActionAnimation = null;
     if (animation.deferCounts) updateDiscardCounts();
     if (!state.room) return;
+    const result = animation.result;
+    const sound = landingSound(result);
+    window.tableFeedback?.play(sound);
+    if (sound === "land") window.tableFeedback?.glint?.(animation.destElement);
+    const burst = sound === "five" && window.tableFeedback?.burst(animation.destElement);
+    if (burst && state.room.endReason === "perfect") {
+      state.finale = burst;
+      burst.then(() => {
+        if (state.finale !== burst) return;
+        state.finale = null;
+        ensureReplayOpenAtLatest();
+        render();
+      });
+    }
     renderTableControls(tableDisplayRoom());
     renderDiscard(tableDisplayRoom());
   }

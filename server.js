@@ -482,7 +482,13 @@ function publicState(room, viewerSeat = "") {
     updatedAt: room.updatedAt,
     version: room.version,
     deckCount: room.deck.length,
-    ...(room.status === "ended" ? { remainingDeck: room.deck.slice().reverse().map(publicCard) } : {}),
+    ...(room.status === "ended" ? {
+      remainingDeck: room.deck.slice().reverse().map(publicCard),
+      // Keep the show reproducible on either phone, even if the replay fetch fails.
+      completedSuits: room.actionEvents
+        .filter(({ result }) => result?.type === "firework" && result.rank === 5)
+        .map(({ result }) => result.color)
+    } : {}),
     discard: room.discard,
     fireworks: room.fireworks,
     bombs: room.bombs,
@@ -1471,6 +1477,7 @@ function serveStatic(request, response) {
       ".png": "image/png",
       ".webp": "image/webp",
       ".woff2": "font/woff2",
+      ".mp3": "audio/mpeg",
       ".svg": "image/svg+xml",
       ".webmanifest": "application/manifest+json; charset=utf-8"
     }[extension] || "application/octet-stream";

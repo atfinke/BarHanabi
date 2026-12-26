@@ -235,6 +235,18 @@
                 <span class="settings-toggle-thumb"></span>
               </span>
             </label>
+            <label class="settings-toggle" for="soundToggle" hidden>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></svg>
+              <span>Sound</span>
+              <input id="soundToggle" type="checkbox" aria-label="Sound">
+              <span class="settings-toggle-track" aria-hidden="true"><span class="settings-toggle-thumb"></span></span>
+            </label>
+            <label class="settings-toggle" for="hapticToggle" hidden>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v16H8zM5 8v8M2 10v4M19 8v8M22 10v4"/></svg>
+              <span>Haptics</span>
+              <input id="hapticToggle" type="checkbox" aria-label="Haptics">
+              <span class="settings-toggle-track" aria-hidden="true"><span class="settings-toggle-thumb"></span></span>
+            </label>
             <label class="settings-toggle replay-setting hidden" id="replayLayoutStepsSetting" for="replayLayoutStepsToggle">
               <svg class="icon layout" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12 7 7M2 12l5 5M2 12h20M22 12l-5-5M22 12l-5 5M12 2v4m0 12v4"/></svg>
               <span>Layout steps</span>
@@ -281,6 +293,8 @@
       <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
     </main>
 
+    <script src="/feedback.js"></script>
+    <script src="/festival.js"></script>
     <script>
       (() => {
         const appVersion = new URLSearchParams(window.location.search).get("v");
