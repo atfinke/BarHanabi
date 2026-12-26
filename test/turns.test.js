@@ -555,6 +555,41 @@ test("hints stay within limits and zero hints block clue actions", async (t) => 
   assert.equal(discarded.body.maxHints, 2);
 });
 
+test("repeated draws leave arranged cards in place and visible", async (t) => {
+  const server = spawn(process.execPath, ["server.js"], {
+    cwd: process.cwd(),
+    env: { ...process.env, PORT: String(PORT) },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  t.after(() => server.kill("SIGTERM"));
+  await waitForServer(server);
+
+  const { code } = await createRoom();
+  const initial = await readState(code, "A");
+  const kept = playerForSeat(initial, "A").hand[0];
+  const moved = await postAction({
+    code, viewerSeat: "A", type: "move-card", cardId: kept.id, x: 14, y: 65, rotation: 35, layoutNumber: 2
+  });
+  const delayed = await postAction({
+    code, viewerSeat: "A", type: "move-card", cardId: kept.id, x: 17, y: 56, rotation: 14, layoutNumber: 1
+  });
+  assert.equal(delayed.body.version, moved.body.version);
+  assert.deepEqual(playerForSeat(delayed.body, "A").hand[0].layout, { x: 14, y: 65, rotation: 35 });
+  let state = delayed.body;
+  for (const seat of ["A", "B", "A"]) {
+    const before = playerForSeat(state, seat).hand;
+    const result = await postAction({ code, viewerSeat: seat, type: "discard", cardId: before[2].id });
+    assert.equal(result.response.status, 200);
+    state = result.body;
+    const hand = playerForSeat(state, seat).hand;
+    const drawn = hand.at(-1);
+    for (const card of hand.slice(0, -1)) {
+      assert.deepEqual(card.layout, before.find((item) => item.id === card.id).layout);
+      assert.ok(Math.abs(card.layout.x - drawn.layout.x) >= 12, "draw covered a held card");
+    }
+  }
+});
+
 test("drawing the last deck card starts one final turn per player", async (t) => {
   const server = spawn(process.execPath, ["server.js"], {
     cwd: process.cwd(),

@@ -313,4 +313,26 @@ test("live clue previews do not clear the previous committed clue", async (t) =>
     cardIds: previewCardIds,
     committed: false
   });
+
+  const tap = {
+    code: rankRoom.room.code, viewerSeat: "B", type: "clue-selection",
+    targetSeat: "A", turnId: preview.body.turnId
+  };
+  const clear = await postAction({ ...tap, previewNumber: 3, cardIds: [] });
+  const stale = await postAction({ ...tap, previewNumber: 2, cardIds: previewCardIds });
+  assert.equal(stale.body.version, clear.body.version);
+  assert.equal(stale.body.cluePreview, null);
+  assert.deepEqual(stale.body.clueSelection, committedClue);
+
+  // After two moves it is B’s turn again, with the same target cards in A's hand.
+  for (const seat of ["B", "A"]) {
+    const state = await readState(tap.code, seat);
+    const own = state.players.find(player => player.seat === seat);
+    const move = await postAction({ code: tap.code, viewerSeat: seat, type: "discard", cardId: own.hand.at(-1).id });
+    assert.equal(move.response.status, 200);
+  }
+  const delayed = await postAction({ ...tap, previewNumber: 4, cardIds: previewCardIds });
+  assert.equal(delayed.body.turnSeat, "B");
+  assert.notEqual(delayed.body.turnId, tap.turnId);
+  assert.equal(delayed.body.cluePreview, null);
 });

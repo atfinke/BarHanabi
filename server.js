@@ -112,6 +112,8 @@ function makeRoom(code = createRoomCode(), rawSettings = {}, options = {}) {
     finalRoundStartedBy: null,
     endedAt: null,
     turnSeat: startingSeat,
+    turnId: crypto.randomUUID(),
+    previewNumber: 0,
     players: [
       { seat: "A", name: "Player A", hand: [] },
       { seat: "B", name: "Player B", hand: [] }
@@ -151,18 +153,27 @@ function drawToHand(room, player, layout) {
 function defaultCardLayout(index) {
   const spread = HAND_SIZE === 1 ? 0 : index / (HAND_SIZE - 1);
   return {
-    x: Math.round(30 + spread * 40),
+    x: Math.round(18 + spread * 64),
     y: 50 + Math.abs(index - 2) * 2,
-    rotation: Math.round((index - 2) * 7)
+    rotation: (index - 2) * 4
   };
 }
 
 function incomingCardLayout(player) {
-  return {
-    x: 14,
-    y: averageHandY(player.hand),
-    rotation: 0
-  };
+  // Prefer the leftmost clear landing spot. If the hand is spread out
+  // arbitrarily, use the widest gap without moving any existing cards.
+  const occupied = player.hand.map((card) => card.layout.x);
+  let bestX = 14;
+  let clearance = -1;
+  for (let x = 14; x <= 86; x++) {
+    const gap = Math.min(...occupied.map((other) => Math.abs(x - other)));
+    if (gap > clearance) {
+      bestX = x;
+      clearance = gap;
+    }
+    if (gap >= 16) break;
+  }
+  return { x: bestX, y: averageHandY(player.hand), rotation: 0 };
 }
 
 function averageHandY(hand) {
@@ -481,6 +492,8 @@ function publicState(room, viewerSeat = "") {
     includeRainbow: room.settings.includeRainbow,
     clueSelection: room.clueSelection,
     cluePreview: room.cluePreview,
+    turnId: room.turnId,
+    previewNumber: room.previewNumber,
     lastResult: room.lastResult,
     status: room.status,
     endReason: room.endReason,
@@ -499,7 +512,8 @@ function publicState(room, viewerSeat = "") {
         }
         return {
           id: card.id,
-          layout: card.layout
+          layout: card.layout,
+          layoutNumber: card.layoutNumber
         };
       })
     })),
@@ -546,6 +560,8 @@ function assertPlayerTurn(room, player) {
 
 function advanceTurn(room) {
   room.turnSeat = nextSeat(room.turnSeat);
+  room.turnId = crypto.randomUUID();
+  room.previewNumber = 0;
 }
 
 function takeCard(player, action) {
@@ -869,12 +885,17 @@ function handleAction(room, action) {
   }
 
   if (type === "clue-selection") {
+    // A slow tap must not revive a cleared draft, even on a later turn.
+    if (action.turnId !== undefined && action.turnId !== room.turnId) return room;
+    const number = Number.isSafeInteger(action.previewNumber) ? action.previewNumber : room.previewNumber + 1;
+    if (number <= room.previewNumber) return room;
     assertGameInProgress(room);
     assertPlayerTurn(room, player);
     if (room.hints <= 0) {
       throw new Error("No hints left.");
     }
     setClueSelection(room, player, action, { allowEmpty: true, preview: true });
+    room.previewNumber = number;
     touch(room);
     return room;
   }
@@ -882,7 +903,12 @@ function handleAction(room, action) {
   if (type === "move-card") {
     const card = player.hand.find((item) => item.id === action.cardId);
     if (!card) throw new Error("Unknown card.");
+    // A delayed intermediate angle must never supersede the release.
+    // Compare per card so a second gesture on a different card can arrive first.
+    const number = Number.isSafeInteger(action.layoutNumber) ? action.layoutNumber : (card.layoutNumber || 0) + 1;
+    if (number <= (card.layoutNumber || 0)) return room;
     const layout = parseLayout(action);
+    card.layoutNumber = number;
     card.layout = {
       x: clamp(layout.x, 12, 88),
       y: clamp(layout.y, 24, 76),
