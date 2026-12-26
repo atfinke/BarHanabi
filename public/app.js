@@ -3231,8 +3231,7 @@ function renderSingleClueLabel(selfClueLabel, selection) {
   const { kind, value } = selection.clue;
   const label = clueLabel(kind, value);
   if (selfClueLabel.textContent !== label) selfClueLabel.textContent = label;
-  selfClueLabel.dataset.color = selection.clue.kind === "color" ? selection.clue.value : "";
-  selfClueLabel.dataset.count = selection.cardIds.length;
+  selfClueLabel.dataset.color = kind === "color" ? value : "";
   selfClueLabel.setAttribute("aria-hidden", "false");
   selfClueLabel.classList.add("is-visible");
 }

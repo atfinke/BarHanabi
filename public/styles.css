@@ -520,14 +520,11 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
 }
 .clue-label {
   grid-area: 1 / 2;
   padding: 1px 9px;
-  color: var(--clue);
-  background: #bc94ff17;
-  border: 1px solid #d4b5ff3b;
+  border: 1px solid transparent;
   border-radius: 6px;
   font-size: .91rem;
   font-weight: 800;
@@ -535,9 +532,16 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   transform: translateY(3px) scale(.95);
   transition: opacity 140ms, transform 200ms cubic-bezier(.25,.77,.23,1);
 }
+/* Give a single rank more weight without making the badge taller. */
+.clue-label[data-color=""] {
+  --clue-fill: var(--clue);
+  --clue-ink: #22163e;
+  font-size: 1.09rem;
+  line-height: 1.17;
+  -webkit-text-stroke: .04em;
+}
 .clue-label.is-visible { opacity: 1; transform: none; }
 @starting-style { .clue-label.is-visible { opacity: 0; transform: translateY(3px) scale(.95); } }
-.clue-label:not([data-count="1"])::after { content: "×" attr(data-count); font-size: .78rem; opacity: .85; }
 .table-state {
   display: grid;
   gap: var(--gutter);
@@ -806,16 +810,13 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
 .choice-mark {
   box-shadow: 0 0 0 2px var(--own-selection-ring), 0 4px 17px #54efc943, 0 9px 16px #02071c55;
 }
-.clue-mark::after, .other-card-selected .replay-card-side {
-  box-shadow: 0 0 0 1.75px var(--clue), 0 3px 12px #b385ff38;
+.clue-mark {
+  z-index: 4;
+  box-shadow: 0 0 0 1.5px var(--clue);
+  transition: opacity 115ms ease-out, box-shadow 115ms ease-out;
 }
-.clue-mark { z-index: 4; }
-.clue-mark::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  transition: opacity 105ms ease-out;
+.clue-committed .clue-mark, .other-card-selected .replay-card-side {
+  box-shadow: 0 0 0 2px var(--clue), 0 3px 13px #b385ff4a;
 }
 .own-card-selected .choice-mark, .other-card-selected .clue-mark {
   opacity: 1;
@@ -832,27 +833,49 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   opacity: 0;
   transition: opacity 100ms;
 }
-.own-card-selected .clue-mark::after { opacity: 0; }
+.own-card-selected .clue-mark { box-shadow: none; }
 .other-card-selected .choice-mark::before { opacity: 1; }
-.clue-mark::before, .replay-card-side::before {
+/* Fade the bookmark independently so a departing clue never flashes
+   back to a hollow draft. Both sit above the player's mint selection. */
+.clue-mark::before, .clue-mark::after, .replay-card-side::before {
   content: "";
   position: absolute;
   z-index: 1;
   pointer-events: none;
   left: 50%;
   translate: -50%;
-  top: -7px;
-  width: clamp(17px, 32%, 23px);
-  height: 15px;
-  border-radius: 3px 3px 2px 2px;
-  background: var(--clue);
-  clip-path: polygon(0 0, 100% 0, 100% 75%, 50% 100%, 0 75%);
-  transform: translateY(3px) scale(.8);
-  transition: transform 150ms cubic-bezier(.22,.72,.3,1);
+  opacity: 0;
+  transition: opacity 115ms ease-out, transform 150ms cubic-bezier(.22,.72,.3,1);
 }
-.other-card-selected .clue-mark::before, .clue-committed .replay-card-side::before { transform: none; }
-.clue-committed .clue-mark::before, .clue-committed .replay-card-side::before {
-  background: var(--clue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%2322163e' d='M6 0Q6.8 5.2 12 6 6.8 6.8 6 12 5.2 6.8 0 6 5.2 5.2 6 0'/%3E%3C/svg%3E") center 1px / 10px 10px no-repeat;
+.clue-mark::before {
+  top: -5px;
+  width: clamp(16px, 28%, 20px);
+  height: 9px;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 2px var(--clue);
+  transform: translateY(3px) scale(.8);
+}
+.other-card-selected:not(.clue-committed) .clue-mark::before {
+  opacity: 1;
+  transform: none;
+}
+.clue-mark::after, .replay-card-side::before {
+  top: -7px;
+  width: clamp(20px, 36%, 25px);
+  height: 17px;
+  border-radius: 4px 4px 2px 2px;
+  clip-path: polygon(0 0, 100% 0, 100% 77%, 50% 100%, 0 77%);
+  background: var(--clue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%2322163e' d='M6 0Q6.8 5.2 12 6 6.8 6.8 6 12 5.2 6.8 0 6 5.2 5.2 6 0'/%3E%3C/svg%3E") center 1px / 12px 12px no-repeat;
+}
+.clue-committed .clue-mark::after {
+  opacity: 1;
+  animation: clue-seal 240ms cubic-bezier(.22,.72,.3,1);
+}
+@keyframes clue-seal {
+  from { transform: scale(.8,.54); }
+  52% { transform: translateY(1px) scale(1.04,1.08); }
+  to { transform: none; }
 }
 .table-card.own-card-selected {
   translate: 0 calc(-1 * var(--lift, 0px));
@@ -920,7 +943,6 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
 }
 
 /* Rotate shadows and clue tabs with both faces, including the edge-on frame. */
-.replay-card-side::before { opacity: 0; }
 .action-card-side.replay-card-side { overflow: visible; box-shadow: var(--card-shadow); }
 .clue-committed .replay-card-side::before { opacity: 1; }
 
@@ -1535,7 +1557,7 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
 [data-color="green"]  { --clue-fill: linear-gradient(120deg, #b3db83, #8bb75e); --clue-ink: #13250c; }
 [data-color="blue"]   { --clue-fill: linear-gradient(120deg, #3d69d7, #244bb4); --clue-ink: #fff; }
 [data-color="white"]  { --clue-fill: linear-gradient(120deg, #fffefa, #e0e5f2); --clue-ink: #14213c; }
-.clue-choice-button[data-color], .clue-label[data-color]:not([data-color=""]),
+.clue-choice-button[data-color], .clue-label,
 #clueButton:enabled[data-color]:not([data-color=""]) {
   color: var(--clue-ink);
   background: var(--clue-fill);
@@ -1708,8 +1730,12 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   .primary-button { min-height: 48px; }
   .join-form { margin-top: 2px; }
   .clue-label { padding-block: 0; font-size: .82rem; }
-  .clue-mark::before, .replay-card-side::before { top: -5px; height: 12px; }
-  .clue-committed .clue-mark::before, .clue-committed .replay-card-side::before { background-size: 8px; }
+  .clue-label[data-color=""] { font-size: .98rem; }
+  .clue-mark::after, .replay-card-side::before {
+    top: -5px;
+    height: 14px;
+    background-size: 10px;
+  }
   .fireworks { padding: 0 0 7px; }
   .result-stats { margin: 10px 0 16px; }
 }
