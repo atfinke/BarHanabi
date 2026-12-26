@@ -208,8 +208,8 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
 .primary-button:disabled { color: #412031; opacity: .65; }
 .join-form { margin-top: 6px; }
 .join-row { display: grid; grid-template-columns: minmax(0, 1fr) 30%; gap: 10px; }
-.join-row input { height: 50px; text-transform: uppercase; background-color: #10172a; font-weight: 800; letter-spacing: .22em; }
-.join-row input::placeholder { color: #97a3c0; text-transform: none; letter-spacing: normal; font-weight: 600; }
+.join-row input { height: 50px; font-variant-numeric: tabular-nums; background-color: #10172a; font-weight: 800; letter-spacing: .22em; }
+.join-row input::placeholder { color: #97a3c0; letter-spacing: normal; font-weight: 600; }
 .join-row button { background: var(--surface-strong); }
 
 /* Table */
@@ -270,12 +270,12 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   flex: none;
 }
 .room-code-button[data-presence="code"] { font-size: 1rem; letter-spacing: .13em; color: var(--text); }
-.room-code-button[data-presence="connected"] {
+.room-code-button:is([data-presence="connected"], [data-presence="away"]) {
   position: relative;
   justify-content: center;
   margin-left: -9px;
 }
-.room-code-button[data-presence="connected"]::before {
+.room-code-button:is([data-presence="connected"], [data-presence="away"])::before {
   position: absolute;
   right: 7px;
   bottom: 11px;
@@ -284,13 +284,31 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   background: var(--mint);
   box-shadow: 0 0 0 2px var(--bg);
 }
-.room-code-button[data-presence="connected"]::after {
+.room-code-button:is([data-presence="connected"], [data-presence="away"])::after {
   content: "";
   width: 23px;
   height: 23px;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23bcc8df' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='9' cy='7.5' r='3.5'/%3E%3Cpath d='M2 20v-2q.2-4 7-4 5 0 6 2M15 4a3.6 3.6 0 010 7M18 14q3 .6 3 2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.room-code-button[data-presence="away"], .room-code-button[data-presence="reconnecting"] { font-size: .61rem; gap: 4px; }
+.room-code-button[data-presence="away"]::before {
+  right: 2px;
+  bottom: 10px;
+  width: 15px;
+  height: 9px;
+  border-radius: 5px;
+  z-index: 1;
+  box-shadow: none;
+  background:
+    radial-gradient(circle at 20% 50%, var(--gold) 1.25px, transparent 1.65px),
+    radial-gradient(circle at 50% 50%, var(--gold) 1.25px, transparent 1.65px),
+    radial-gradient(circle at 80% 50%, var(--gold) 1.25px, transparent 1.65px),
+    var(--bg);
+  animation: partner-away 2s ease-in-out infinite;
+}
+@keyframes partner-away {
+  0%, 100% { opacity: .76; }
+  50% { opacity: 1; }
+}
 .final-link { color: var(--gold); font-weight: 800; font-size: .88rem; gap: 6px; }
 .final-link::before {
   content: "";
@@ -346,6 +364,19 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   pointer-events: none;
   background: radial-gradient(ellipse, #ff844c5c, transparent 70%);
   animation: kindle 690ms ease-out both;
+}
+.game[data-connection="reconnecting"] .room-code-button,
+.game[data-connection="reconnecting"] .top-bar::before,
+.game[data-connection="reconnecting"] .top-bar::after,
+.game[data-connection="reconnecting"] .turn-title::after { visibility: hidden; }
+.game[data-connection="reconnecting"] .top-bar .turn-title {
+  color: var(--gold);
+  opacity: 1;
+  animation: reconnect-in 160ms ease-out;
+}
+@keyframes reconnect-in {
+  from { opacity: .45; transform: translateY(2px); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes horizon {
   from { opacity: 0; transform: scaleX(.06); }
@@ -1406,6 +1437,7 @@ dialog::backdrop, .deck-reveal, .clue-chooser, .settings-popover {
 #switchSeatButton .icon { width: 17px; }
 #roomPresence { color: var(--gold); font-size: .74rem; gap: 5px; text-align: center; }
 #roomPresence[data-presence="connected"] { color: var(--mint); }
+#roomPresence[data-presence="connected"]::before { content: none; }
 #roomPresence::before { background: currentColor; }
 @media (max-width: 360px) {
   .room-settings { padding: 4px 8px; }

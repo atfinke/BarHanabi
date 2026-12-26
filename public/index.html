@@ -59,8 +59,8 @@
           <button class="primary-button" id="createRoomButton" type="button">Create game</button>
           <form class="join-form" id="joinForm">
             <div class="join-row">
-              <input id="roomCodeInput" enterkeyhint="go" name="room" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="Game code" placeholder="Game code">
-              <button type="submit">Join</button>
+              <input id="roomCodeInput" type="text" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" enterkeyhint="go" name="room" autocomplete="off" required aria-label="Game code" placeholder="Game code">
+              <button type="submit" disabled>Join</button>
             </div>
           </form>
         </div>

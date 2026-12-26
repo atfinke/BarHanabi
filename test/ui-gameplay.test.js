@@ -164,11 +164,13 @@ function loadClientForUiStateTest(options = {}) {
       matchMedia() {
         return { matches: false, addEventListener() {}, removeEventListener() {} };
       },
-      setTimeout() {
-        animationTimers.push(true);
-        return 1;
+      setTimeout(callback, delay) {
+        animationTimers.push({ callback, delay });
+        return animationTimers.length;
       },
-      clearTimeout() {},
+      clearTimeout(id) {
+        if (animationTimers[id - 1]) animationTimers[id - 1].cancelled = true;
+      },
       getComputedStyle() {
         return {
           borderLeftWidth: "0px",
@@ -212,7 +214,7 @@ function loadClientForUiStateTest(options = {}) {
   };
 
   vm.runInNewContext(
-    `${read("public/app.js")}\nglobalThis.__client = { state, document, showClueChooser, applyRoomState, tableDisplayRoom, updateActionButtons, updateRoomCodeLabel, roomCodeLabel, selfPlayButton, selfDiscardButton, selfHand, opponentHand, hintSetting, bombSetting, rainbowSetting, autoClueToggle, manualRotationToggle, replayLayoutStepsToggle, readSetupSettings, handleManualRotationToggle, renderHand, autoRotationForX, normalizeDragLayout, replayTimelineEvents, replayActionTransitionPlan, setReplayIndex, finishReplayActionFlight, actionFlightFrames, setRotationWheelVisible, rotationWheel, clueLabel, renderKnowledgeGrid, updateKnowledgeDots, placeActionCardOverlay, moveReplayReverseActionOverlay, setReplayLayoutCheckpointsVisible, discardBucketForCard, renderDiscard, neededDiscardPile, spentDiscardPile, scheduledActions, animationTimers };`,
+    `${read("public/app.js")}\nglobalThis.__client = { state, document, showClueChooser, applyRoomState, tableDisplayRoom, updateActionButtons, updateRoomCodeLabel, roomCodeLabel, setConnection, renderTurnLabel, turnStatus, selfPlayButton, selfDiscardButton, selfHand, opponentHand, hintSetting, bombSetting, rainbowSetting, autoClueToggle, manualRotationToggle, replayLayoutStepsToggle, readSetupSettings, handleManualRotationToggle, renderHand, autoRotationForX, normalizeDragLayout, replayTimelineEvents, replayActionTransitionPlan, setReplayIndex, finishReplayActionFlight, actionFlightFrames, setRotationWheelVisible, rotationWheel, clueLabel, renderKnowledgeGrid, updateKnowledgeDots, placeActionCardOverlay, moveReplayReverseActionOverlay, setReplayLayoutCheckpointsVisible, discardBucketForCard, renderDiscard, neededDiscardPile, spentDiscardPile, scheduledActions, animationTimers };`,
     sandbox
   );
   return { ...sandbox.__client, storage };
@@ -496,37 +498,58 @@ test("room code control copies the full room share link", () => {
 
 test("room shows a code while waiting and distinguishes partner absence from a local outage", () => {
   const client = loadClientForUiStateTest();
-  client.state.currentCode = "K7Q2";
+  client.state.currentCode = "047";
   client.state.mySeat = "A";
   client.state.isOnline = true;
   client.state.room = {
-    code: "K7Q2",
+    code: "047", status: "playing", turnSeat: "A",
+    players: [{ seat: "A", hand: [] }, { seat: "B", hand: [] }],
     presence: { A: true, B: false }
   };
 
-  client.updateRoomCodeLabel("K7Q2");
+  client.updateRoomCodeLabel("047");
 
-  assert.equal(client.roomCodeLabel.textContent, "K7Q2");
+  assert.equal(client.roomCodeLabel.textContent, "047");
   assert.equal(client.roomCodeLabel.dataset.presence, "code");
 
   client.state.room.presence.B = true;
-  client.updateRoomCodeLabel("K7Q2");
+  client.updateRoomCodeLabel("047");
 
   assert.equal(client.document.querySelector("#roomPresence").textContent, "Connected");
   assert.equal(client.roomCodeLabel.dataset.presence, "connected");
 
   client.state.room.presence.B = false;
-  client.updateRoomCodeLabel("K7Q2");
+  client.updateRoomCodeLabel("047");
 
-  assert.equal(client.roomCodeLabel.textContent, "Partner away");
+  assert.equal(client.roomCodeLabel.textContent, "");
+  assert.equal(client.document.querySelector("#roomPresence").textContent, "Partner away");
   assert.equal(client.roomCodeLabel.dataset.presence, "away");
-  assert.equal(client.document.querySelector("#settingsCode").textContent, "K7Q2");
+  assert.equal(client.document.querySelector("#settingsCode").textContent, "047");
 
-  client.state.isOnline = false;
-  client.updateRoomCodeLabel("K7Q2");
+  client.renderTurnLabel();
+  client.setConnection(false);
+  assert.equal(client.document.querySelector("#roomPresence").textContent, "Reconnecting…");
+  assert.equal(client.turnStatus.textContent, "Your turn");
+  client.setConnection(true);
+  assert.ok(client.animationTimers[0].cancelled);
 
-  assert.equal(client.roomCodeLabel.textContent, "Reconnecting");
-  assert.equal(client.roomCodeLabel.dataset.presence, "reconnecting");
+  // Repeated errors must not keep delaying the same notice.
+  client.setConnection(false);
+  client.setConnection(false);
+  assert.equal(client.animationTimers.length, 2);
+  assert.equal(client.animationTimers[1].delay, 500);
+  client.animationTimers[1].callback();
+  assert.equal(client.turnStatus.textContent, "Reconnecting…");
+  assert.equal(client.roomCodeLabel.textContent, "");
+
+  // Restore the latest server turn, even if it changed while offline.
+  client.state.room.turnSeat = "B";
+  client.state.room.finalTurnsRemaining = 1;
+  client.renderTurnLabel();
+  assert.equal(client.turnStatus.textContent, "Reconnecting…");
+  client.setConnection(true);
+  assert.equal(client.turnStatus.textContent, "Their final turn");
+  assert.equal(client.roomCodeLabel.dataset.presence, "away");
 });
 
 test("game state shows hints before bombs", () => {

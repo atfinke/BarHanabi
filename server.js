@@ -75,23 +75,24 @@ function shuffle(cards) {
 }
 
 function createRoomCode() {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
-  do {
-    code = "";
-    for (let i = 0; i < 4; i += 1) {
-      code += alphabet[crypto.randomInt(alphabet.length)];
-    }
-  } while (rooms.has(code));
-  return code;
+  // Pick uniformly from the remaining codes, even when only one is free.
+  const capacity = 1000;
+  if (rooms.size >= capacity) return null;
+  let offset = crypto.randomInt(capacity - rooms.size);
+  for (let i = 0; i < capacity; i++) {
+    const code = String(i).padStart(3, "0");
+    if (!rooms.has(code) && offset-- === 0) return code;
+  }
+  return null;
 }
 
-function makeRoom(code = createRoomCode(), rawSettings = {}, options = {}) {
+function makeRoom(code, rawSettings = {}, options = {}) {
   const settings = sanitizeRoomSettings(rawSettings);
   const colors = colorsForSettings(settings);
   const startingSeat = normalizeStartingSeat(options.startingSeat);
   const room = {
     code,
+    roomId: options.roomId || crypto.randomUUID(),
     settings,
     colors,
     startingSeat,
@@ -834,6 +835,7 @@ function handleAction(room, action) {
 
   if (type === "reset") {
     const fresh = makeRoom(room.code, room.settings, {
+      roomId: room.roomId,
       startingSeat: nextSeat(normalizeStartingSeat(room.startingSeat))
     });
     rooms.set(room.code, fresh);
@@ -1492,7 +1494,12 @@ async function router(request, response) {
   try {
     if (request.method === "POST" && url.pathname === "/api/rooms") {
       const body = await readJson(request);
-      const room = makeRoom(createRoomCode(), body);
+      const code = createRoomCode();
+      if (code === null) {
+        sendJson(response, 503, { error: "All game codes are in use." });
+        return;
+      }
+      const room = makeRoom(code, body);
       rooms.set(room.code, room);
       sendJson(response, 201, { code: room.code });
       return;
@@ -1505,7 +1512,7 @@ async function router(request, response) {
         sendJson(response, 404, { error: "Room not found." });
         return;
       }
-      sendJson(response, 200, { code: room.code });
+      sendJson(response, 200, { code: room.code, roomId: room.roomId });
       return;
     }
 

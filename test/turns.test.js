@@ -219,6 +219,26 @@ async function spendTwoHintsAndReturnToA(code, aCardId) {
   return secondClue.body;
 }
 
+test("three-digit codes identify separate rooms and a rematch preserves the room identity", async (t) => {
+  const server = spawn(process.execPath, ["server.js"], {
+    env: { ...process.env, PORT: String(PORT) },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  t.after(() => server.kill("SIGTERM"));
+  await waitForServer(server);
+
+  const codes = await Promise.all(Array.from({ length: 12 }, async () => (await createRoom()).code));
+  assert.equal(new Set(codes).size, codes.length);
+  for (const code of codes) assert.match(code, /^\d{3}$/);
+  const lookup = async (code) => (await fetch(`${BASE}/api/rooms?code=${code}`)).json();
+  const first = await lookup(codes[0]);
+  assert.ok(first.roomId);
+  assert.notEqual((await lookup(codes[1])).roomId, first.roomId);
+  const restart = await postAction({ code: first.code, type: "reset", viewerSeat: "A" });
+  assert.equal(restart.response.status, 200);
+  assert.deepEqual(await lookup(first.code), first);
+});
+
 test("play and discard actions must follow the active turn", async (t) => {
   const server = spawn(process.execPath, ["server.js"], {
     cwd: process.cwd(),

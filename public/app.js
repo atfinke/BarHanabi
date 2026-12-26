@@ -1,6 +1,7 @@
 const HAND_SIZE = 5;
 const TURN_STATUS_DOUBLE_TAP_MS = 450;
 const SEAT_SWITCH_PROMPT_GUARD_MS = 600;
+const RECONNECT_NOTICE_MS = 500;
 const ACTION_MOVE_MS = 650;
 const DISCARD_MOVE_MS = 500;
 const REPLAY_ACTION_FLIP_MS = 220;
@@ -42,6 +43,7 @@ const COLORS = [
 const state = {
   room: null,
   currentCode: null,
+  roomId: null,
   mySeat: "A",
   selectedCards: { A: [], B: [] },
   peerSelectedCards: { A: [], B: [] },
@@ -56,6 +58,7 @@ const state = {
   pendingRoom: null,
   events: null,
   isOnline: false,
+  reconnectTimer: null,
   partnerSeen: false,
   seenCardIds: new Set(),
   hasRenderedRoom: false,
@@ -147,8 +150,10 @@ let lastSeatSwitchPromptAt = 0;
 
 function setSetupPending(pending) {
   if (!pending && state.currentCode && !state.room) return;
+  if (pending) toast.classList.add("hidden");
   createRoomButton.disabled = pending;
-  joinForm.querySelector("button").disabled = pending;
+  roomCodeInput.readOnly = pending;
+  joinForm.querySelector("button").disabled = pending || !roomCodeInput.validity.valid;
   setupView.setAttribute("aria-busy", String(pending));
 }
 
@@ -168,13 +173,35 @@ createRoomButton.addEventListener("click", async () => {
   }
 });
 
+// Avoid silently joining the first three digits of a longer pasted number.
+roomCodeInput.addEventListener("paste", (event) => {
+  if (!event.clipboardData || roomCodeInput.readOnly) return;
+  const text = event.clipboardData.getData("text").trim();
+  if (/^\d{1,2}$/.test(text) &&
+      roomCodeInput.value.length - (roomCodeInput.selectionEnd - roomCodeInput.selectionStart) + text.length <= 3) return;
+  event.preventDefault();
+  if (/^\d{3}$/.test(text)) {
+    roomCodeInput.value = text;
+    joinForm.requestSubmit();
+  }
+});
+
+roomCodeInput.addEventListener("input", (event) => {
+  if (event.isComposing || roomCodeInput.readOnly) return;
+  roomCodeInput.value = roomCodeInput.value.replace(/\D/g, "");
+  const complete = roomCodeInput.validity.valid;
+  joinForm.querySelector("button").disabled = !complete;
+  if (complete) joinForm.requestSubmit();
+});
+
 joinForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const code = roomCodeInput.value.trim().toUpperCase();
-  if (!code || createRoomButton.disabled) return;
+  const code = roomCodeInput.value;
+  if (!roomCodeInput.validity.valid || createRoomButton.disabled) return;
   setSetupPending(true);
   try {
     await enterRoom(code, { defaultSeat: "B" });
+    if (!state.currentCode) roomCodeInput.select();
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -429,10 +456,11 @@ function normalizeBooleanPreference(value, fallback) {
 async function enterRoom(code, options = {}) {
   const normalizedCode = String(code || "").trim().toUpperCase();
   setSetupPending(true);
+  let room;
   try {
-    await request(`/api/rooms?code=${encodeURIComponent(normalizedCode)}`);
+    room = await request(`/api/rooms?code=${encodeURIComponent(normalizedCode)}`);
   } catch (error) {
-    leaveRoom("Room expired. Create a new room.");
+    leaveRoom(error.status === 404 ? "Game not found. Check the code." : "Couldn’t connect. Try again.");
     return;
   }
 
@@ -440,11 +468,13 @@ async function enterRoom(code, options = {}) {
   resetReplayState({ update: false });
   state.room = null;
   state.hasRenderedRoom = false;
+  // A short code may belong to an unrelated game after a server restart.
+  state.roomId = room.roomId;
   state.mySeat = options.forceSeat
     ? normalizeSeatOption(options.defaultSeat, "A")
-    : seatForRoom(normalizedCode, options.defaultSeat || "B");
+    : seatForRoom(state.roomId, options.defaultSeat || "B");
   resetReplayHandViews();
-  rememberSeatForRoom(normalizedCode, state.mySeat);
+  rememberSeatForRoom(state.roomId, state.mySeat);
   state.partnerSeen = false;
   state.currentCode = normalizedCode;
   window.location.hash = `room=${encodeURIComponent(normalizedCode)}`;
@@ -471,6 +501,8 @@ function updateRoomCodeLabel(code) {
   seatName.textContent = `Seat ${state.mySeat}`;
   roomPresence.dataset.presence = status.presence;
   if (roomPresence.textContent !== status.detail) roomPresence.textContent = status.detail;
+  // Keep the previous partner indicator during a brief local interruption.
+  if (status.presence === "reconnecting") return;
   if (roomCodeLabel.textContent !== status.label) roomCodeLabel.textContent = status.label;
   roomCodeLabel.dataset.presence = status.presence;
   roomCodeLabel.setAttribute("aria-label", `Copy room link for ${normalizedCode}`);
@@ -480,27 +512,27 @@ function updateRoomCodeLabel(code) {
 
 function roomCodeStatus(code) {
   if (state.room && !state.isOnline) {
-    return { label: "Reconnecting", presence: "reconnecting", detail: "Reconnecting" };
+    return { presence: "reconnecting", detail: "Reconnecting…" };
   }
   if (otherPlayerConnected()) {
     return { label: "", presence: "connected", detail: "Connected" };
   }
   if (state.partnerSeen) {
-    return { label: "Partner away", presence: "away", detail: "Partner away" };
+    return { label: "", presence: "away", detail: "Partner away" };
   }
   return { label: code, presence: "code", detail: "Waiting" };
 }
 
-function roomSeatKey(code) {
-  return `barHanabiSeat:${code}`;
+function roomSeatKey(roomId) {
+  return `barHanabiSeat:${roomId}`;
 }
 
-function seatForRoom(code, fallbackSeat) {
-  return normalizeSeatOption(storageGetItem(roomSeatKey(code)), fallbackSeat);
+function seatForRoom(roomId, fallbackSeat) {
+  return normalizeSeatOption(storageGetItem(roomSeatKey(roomId)), fallbackSeat);
 }
 
-function rememberSeatForRoom(code, seat) {
-  storageSetItem(roomSeatKey(code), normalizeSeatOption(seat, "A"));
+function rememberSeatForRoom(roomId, seat) {
+  storageSetItem(roomSeatKey(roomId), normalizeSeatOption(seat, "A"));
 }
 
 function storageGetItem(key) {
@@ -674,7 +706,7 @@ function switchSeat(nextSeat) {
   resetLocalSelections();
   storageSetItem("barHanabiSeat", state.mySeat);
   if (state.room) {
-    rememberSeatForRoom(state.room.code, state.mySeat);
+    rememberSeatForRoom(state.roomId, state.mySeat);
     connectEvents(state.room.code);
   }
   render();
@@ -688,7 +720,9 @@ function leaveRoom(message) {
   window.clearTimeout(state.layoutCheckpointTimer);
   state.layoutCheckpointTimer = null;
   state.currentCode = null;
+  state.roomId = null;
   state.room = null;
+  setConnection(false);
   setSetupPending(false);
   state.deckRevealRenderKey = null;
   cancelLiveFlight();
@@ -849,7 +883,9 @@ async function request(url, options = {}) {
   });
   const payload = await response.json();
   if (!response.ok) {
-    throw new Error(payload.error || "Request failed.");
+    const error = new Error(payload.error || "Request failed.");
+    error.status = response.status;
+    throw error;
   }
   return payload;
 }
@@ -1011,9 +1047,12 @@ function renderActiveDragSafeState() {
   markSeenCards(tableRoom);
 }
 
-function setTurnLabel(label) {
+function renderTurnLabel() {
+  const label = gameView.dataset.connection === "reconnecting" && state.room.status === "playing"
+    ? "Reconnecting…"
+    : replayIsOpen() ? replayStatusText() : turnStatusText(state.room.turnSeat === state.mySeat);
   if (turnStatus.textContent !== label) turnStatus.textContent = label;
-  turnStatus.setAttribute("aria-label", `${label}. Double tap to switch player`);
+  turnStatus.setAttribute("aria-label", `${label.replace(/…$/, "")}. Double tap to switch player`);
 }
 
 function renderTableControls(tableRoom) {
@@ -1027,7 +1066,7 @@ function renderTableControls(tableRoom) {
   }
   updateDeckRevealState(state.room);
   const mine = state.room.turnSeat === state.mySeat;
-  setTurnLabel(replayIsOpen() ? replayStatusText() : turnStatusText(mine));
+  renderTurnLabel();
   gameView.dataset.turn = state.room.status === "ended" ? "ended" : mine ? "mine" : "theirs";
   renderTableStats(tableRoom);
 }
@@ -4102,7 +4141,24 @@ function turnStatusText(isMyTurn) {
 
 function setConnection(isOnline) {
   state.isOnline = isOnline;
-  gameView.dataset.connection = isOnline ? "online" : "offline";
+  // Lock actions immediately, but don't flash a notice on a routine stream
+  // refresh. Repeated retries share the same deadline. Keep the turn state
+  // intact so restoring the title doesn't replay the turn animation.
+  const showingNotice = gameView.dataset.connection === "reconnecting";
+  if (isOnline || state.room?.status !== "playing") {
+    window.clearTimeout(state.reconnectTimer);
+    state.reconnectTimer = null;
+    gameView.dataset.connection = isOnline ? "online" : "offline";
+    if (showingNotice && state.room) renderTurnLabel();
+  } else if (!showingNotice && state.reconnectTimer === null) {
+    gameView.dataset.connection = "offline";
+    state.reconnectTimer = window.setTimeout(() => {
+      state.reconnectTimer = null;
+      if (state.isOnline || state.room?.status !== "playing") return;
+      gameView.dataset.connection = "reconnecting";
+      renderTurnLabel();
+    }, RECONNECT_NOTICE_MS);
+  }
   updateRoomCodeLabel();
   updateActionButtons();
 }
