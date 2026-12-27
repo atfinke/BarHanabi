@@ -157,7 +157,7 @@ function loadClientForUiStateTest(options = {}) {
     document,
     window: {
       addEventListener() {},
-      location: { hash: "", pathname: "/", origin: "https://hanabi.example", href: "https://hanabi.example/?user=private" },
+      location: { hash: "", pathname: "/", search: options.search || "", origin: "https://hanabi.example", href: "https://hanabi.example/?user=private" },
       history: { replaceState() {} },
       requestAnimationFrame(callback) {
         callback(0);
@@ -388,7 +388,7 @@ test("mobile UI exposes current controls and omits retired controls", () => {
     /id="selfClueLabel"/,
     /id="resetButton"/,
     /id="forfeitButton"/,
-    /id="turnStatus"[\s\S]*Double tap to switch player/,
+    /id="turnStatus"[^>]*aria-live="polite"/,
     /id="hintCount"/,
     /id="bombCount"/,
     /id="neededDiscardPile" aria-label="Needed discards"/,
@@ -500,7 +500,7 @@ test("both room controls share directly, ignore repeated taps and cancellation, 
     },
     clipboard: { writeText: async (text) => copies.push(text) }
   };
-  const client = loadClientForUiStateTest({ navigator: browser });
+  const client = loadClientForUiStateTest({ navigator: browser, search: "?debug=true" });
   Object.assign(client.state, {
     room: { status: "playing" }, currentCode: "047", inviteTag: "1200cafeba10",
     roomId: "private", mySeat: "A", isOnline: true
@@ -601,13 +601,23 @@ test("creator starts as A and joiners default to B", () => {
   assert.ok(script.includes('enterRoom(initialRoom, { defaultSeat: "B" });'));
 });
 
-test("turn status is the deliberate seat switch control", () => {
-  const script = read("public/app.js");
-
-  assert.doesNotMatch(script, /turnStatus\.addEventListener\("dblclick"/);
-  assert.doesNotMatch(script, /function handleTurnStatusDoubleTap/);
-  assert.doesNotMatch(script, /querySelectorAll\("\.seat-button"\)/);
-  assert.doesNotMatch(script, /function renderSeatButtons/);
+test("only debug=true enables seat changes from Settings, double tap or keyboard", () => {
+  for (const search of ["", "?debug=false", "?debug", "?debug=true"]) {
+    const enabled = search === "?debug=true";
+    for (const route of ["settings", "double tap", "keyboard"]) {
+      const { document, state, turnStatus } = loadClientForUiStateTest({ search });
+      state.room = { status: "playing" };
+      const button = document.querySelector("#switchSeatButton");
+      const sheet = document.querySelector("#confirmSheet");
+      sheet.showModal = () => { sheet.open = true; };
+      assert.equal(button.hidden, !enabled);
+      if (route === "settings") button.dispatchEvent("click");
+      if (route === "double tap") turnStatus.dispatchEvent({ type: "click", detail: 2, preventDefault() {} });
+      if (route === "keyboard") turnStatus.dispatchEvent({ type: "keydown", key: "Enter", preventDefault() {} });
+      assert.equal(Boolean(sheet.open), enabled, search + " " + route);
+      assert.equal(state.mySeat, "A");
+    }
+  }
 });
 
 test("client keeps committed clue and action-selection flows separate", () => {

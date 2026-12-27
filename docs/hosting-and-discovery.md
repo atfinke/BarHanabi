@@ -10,6 +10,8 @@ Old `/#room=047` links still resolve the current short code. The new `/join/047/
 
 Both the table control and the room number in Settings open the system share sheet on supported devices. Canceling leaves the clipboard alone. Browsers without Web Share copy the link.
 
+The creator takes seat A and a new joiner takes B. To test both sides, open the lobby or a room with `?debug=true`. Switch in Settings or double-tap the turn label. Reloading restores the remembered seat. Share and Copy Link omit the flag.
+
 ## Messages preview audit
 
 [Apple TN3156](https://developer.apple.com/documentation/technotes/tn3156-create-rich-previews-for-messages) recommends a graphical image, a short caption in `og:title` and branding in `og:site_name`. Apple publishes no guaranteed safe area for text within the image. The current 1200 × 630 banner and 180 × 180 touch icon exceed the recommended minimums of 900 pixels wide and 108 pixels square. The invite HTML is about 20 KB and its image is under 660 KB, within the 1 MB page and 10 MB resource budgets.

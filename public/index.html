@@ -76,15 +76,7 @@
             <button type="button" class="final-link hidden" id="finalLink" aria-haspopup="dialog"></button>
             <button class="room-code-button" id="roomCodeLabel" type="button" aria-label="Share game" title="Share game"></button>
           </div>
-          <strong
-            class="turn-title"
-            id="turnStatus"
-            aria-live="polite"
-            role="button"
-            tabindex="0"
-            aria-label="Double tap to switch player"
-            title="Double tap to switch player"
-          >Their turn</strong>
+          <strong class="turn-title" id="turnStatus" role="status" aria-live="polite">Their turn</strong>
           <div class="top-actions">
             <button
               class="settings-button"
@@ -217,7 +209,7 @@
               <span id="settingsCode"></span>
             </button>
             <span id="roomPresence" role="status"></span>
-            <button type="button" id="switchSeatButton" aria-label="Switch seats">
+            <button type="button" id="switchSeatButton" aria-label="Switch seats" hidden>
               <span id="seatName"></span><svg class="icon swap" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h16l-4-4m4 12H4l4 4"/></svg>
             </button>
           </div>

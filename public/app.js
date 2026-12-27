@@ -1,4 +1,5 @@
 const HAND_SIZE = 5;
+const SEAT_DEBUG = new URLSearchParams(window.location.search).get("debug") === "true";
 const TURN_STATUS_DOUBLE_TAP_MS = 450;
 const SEAT_SWITCH_PROMPT_GUARD_MS = 600;
 const RECONNECT_NOTICE_MS = 500;
@@ -217,8 +218,19 @@ joinForm.addEventListener("submit", async (event) => {
   }
 });
 
-turnStatus.addEventListener("click", handleTurnStatusTap);
-turnStatus.addEventListener("keydown", handleTurnStatusKeyDown);
+const switchSeatButton = document.querySelector("#switchSeatButton");
+switchSeatButton.hidden = !SEAT_DEBUG;
+if (SEAT_DEBUG) {
+  turnStatus.setAttribute("role", "button");
+  turnStatus.tabIndex = 0;
+  turnStatus.title = "Double tap to switch player";
+  turnStatus.addEventListener("click", handleTurnStatusTap);
+  turnStatus.addEventListener("keydown", handleTurnStatusKeyDown);
+  switchSeatButton.addEventListener("click", () => {
+    closeSettingsPopover();
+    confirmSeatSwitch();
+  });
+}
 roomCodeLabel.addEventListener("click", shareRoomLink);
 deckTile.addEventListener("click", () => openDeckReveal());
 selfPlayButton.addEventListener("click", () => actionSelected(state.mySeat, "play"));
@@ -227,10 +239,6 @@ clueButton.addEventListener("click", () => giveClue());
 rotationWheel.addEventListener("pointerdown", handleRotationWheelPointerDown);
 rotationWheel.addEventListener("keydown", handleRotationKey);
 settingsRoomLink.addEventListener("click", shareRoomLink);
-document.querySelector("#switchSeatButton").addEventListener("click", () => {
-  closeSettingsPopover();
-  confirmSeatSwitch();
-});
 for (const surface of [selfHand, opponentHand]) {
   surface.addEventListener("pointerdown", (event) => {
     if (event.target !== surface || !canArrangeOwnCards() || state.activeDrag) return;
@@ -431,7 +439,7 @@ function showInvalidInvite(offline = false) {
   setupView.classList.remove("invited");
   inviteNotice.textContent = offline ? "Couldn’t connect. Try again." : "This game link has expired.";
   inviteNotice.hidden = false;
-  if (!offline) window.history.replaceState(null, "", "/");
+  if (!offline) replaceGameUrl("/");
 }
 
 function readHashRoom() {
@@ -539,7 +547,7 @@ async function enterRoom(code, options = {}) {
   rememberSeatForRoom(state.roomId, state.mySeat);
   state.partnerSeen = false;
   state.currentCode = normalizedCode;
-  window.history.replaceState(null, "", roomShareUrl(normalizedCode));
+  replaceGameUrl(roomShareUrl(normalizedCode));
   connectEvents(normalizedCode);
 }
 
@@ -564,7 +572,7 @@ function updateRoomCodeLabel(code) {
   settingsCode.textContent = normalizedCode;
   settingsRoomLink.setAttribute("aria-label", `${action} ${normalizedCode}`);
   settingsRoomLink.title = action;
-  seatName.textContent = `Seat ${state.mySeat}`;
+  if (SEAT_DEBUG) seatName.textContent = `Seat ${state.mySeat}`;
   roomPresence.dataset.presence = status.presence;
   if (roomPresence.textContent !== status.detail) roomPresence.textContent = status.detail;
   // Keep the previous partner indicator during a brief local interruption.
@@ -772,6 +780,7 @@ function renderRemainingDeck(cards) {
 }
 
 function switchSeat(nextSeat) {
+  if (!SEAT_DEBUG) return;
   const normalizedSeat = normalizeSeatOption(nextSeat, state.mySeat);
   if (normalizedSeat === state.mySeat) return;
   state.partnerSeen = false;
@@ -779,9 +788,8 @@ function switchSeat(nextSeat) {
   state.mySeat = normalizedSeat;
   resetReplayHandViews();
   resetLocalSelections();
-  storageSetItem("barHanabiSeat", state.mySeat);
+  // A test switch must not overwrite the player's remembered seat.
   if (state.room) {
-    rememberSeatForRoom(state.roomId, state.mySeat);
     connectEvents(state.room.code);
     // The previous stream cannot supply the new opponent's faces. Deal both
     // hands from the first snapshot for this seat instead of flashing backs.
@@ -822,7 +830,7 @@ function leaveRoom(message) {
   gameView.classList.add("hidden");
   setupView.classList.remove("invited");
   inviteButton.hidden = true;
-  window.history.replaceState(null, "", "/");
+  replaceGameUrl("/");
   showToast(message);
 }
 
@@ -1072,6 +1080,13 @@ function roomShareUrl(code) {
   return new URL(path, window.location.origin).href;
 }
 
+// Preserve debug mode on reload without putting it in shared invitations.
+function replaceGameUrl(path) {
+  const url = new URL(path, window.location.origin);
+  if (SEAT_DEBUG) url.searchParams.set("debug", "true");
+  window.history.replaceState(null, "", url.href);
+}
+
 async function copyTextToClipboard(text) {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text);
@@ -1190,7 +1205,7 @@ function renderTurnLabel() {
   const action = event ? replayActionLabel(event) : "";
   turnStatus.dataset.action = action;
   turnStatus.dataset.outcome = event ? replayMilestone(event) || (event.clue ? "clue" : "") : "";
-  turnStatus.setAttribute("aria-label", [label.replace(/…$/, ""), action, "Double tap to switch player"].filter(Boolean).join(". "));
+  turnStatus.setAttribute("aria-label", [label.replace(/…$/, ""), action, turnStatus.title].filter(Boolean).join(". "));
 }
 
 function renderTableControls(tableRoom) {

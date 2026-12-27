@@ -337,10 +337,10 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   font-size: clamp(1rem, 4.75vw, 1.22rem);
   letter-spacing: -.035em;
   font-weight: 800;
-  cursor: pointer;
   color: #cad4eb;
   transition: opacity 165ms ease-out;
 }
+.turn-title[role="button"] { cursor: pointer; }
 .game[data-turn="moving"] .turn-title { opacity: .36; }
 .game[data-turn="moving"][data-departure="mine"] .turn-title,
 .game[data-turn="mine"] .turn-title { color: #ffab84; }
