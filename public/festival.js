@@ -264,7 +264,10 @@
     const density = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(480 * density);
     canvas.height = Math.round(286 * density);
-    const ctx = canvas.getContext("2d");
+    // Let the lobby present directly where supported. Its only bitmaps are
+    // already-soft glows, so skip filtering them on every refresh.
+    const ctx = canvas.getContext("2d", { desynchronized: loop });
+    ctx.imageSmoothingEnabled = !loop;
     ctx.scale(density, density);
     ctx.lineCap = "round";
     ctx.globalCompositeOperation = "lighter";
