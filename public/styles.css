@@ -815,7 +815,7 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   box-shadow: 0 0 0 1.5px var(--clue);
   transition: opacity 115ms ease-out, box-shadow 115ms ease-out;
 }
-.clue-committed .clue-mark, .other-card-selected .replay-card-side {
+.clue-committed .clue-mark, .table-card.other-card-selected .replay-card-side {
   box-shadow: 0 0 0 2px var(--clue), 0 3px 13px #b385ff4a;
 }
 .own-card-selected .choice-mark, .other-card-selected .clue-mark {
@@ -826,10 +826,11 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
 .choice-mark::before {
   content: "";
   position: absolute;
-  inset: -2px -1px auto;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--clue);
+  /* Reuse the exact card silhouette. Split the ring at the two tangents. */
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 2px var(--clue);
+  clip-path: inset(-3px -3px 96%);
   opacity: 0;
   transition: opacity 100ms;
 }
