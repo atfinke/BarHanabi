@@ -199,7 +199,7 @@ test("rematch keeps private seat IDs, replay and CSV. D1 retries converge once p
   a.close(); b.close();
 });
 
-test("private breakdown counts the terminal bomb once and expires detailed observations", async t => {
+test("private breakdown counts the terminal bomb once and preserves summaries under storage pressure", async t => {
   const { db } = await start(t);
   const { createMetrics } = await import("../analytics.js");
   const { makeRoom, handleAction } = await import("../server.js");
@@ -232,11 +232,14 @@ test("private breakdown counts the terminal bomb once and expires detailed obser
   assert.equal(result.bombEnds, 1);
   assert.deepEqual(result.variants.classic.cards, [{ suit: "red", rank: 5, attempts: 1, bombs: 1 }]);
   assert.deepEqual(result.variants.classic.knowledge, [{ clue: "rank", attempts: 1, bombs: 1 }]);
-  await db.prepare("UPDATE deals SET created=unixepoch('now','-36 days')*1000").run();
+  await db.prepare("UPDATE deals SET created=unixepoch('now','-366 days')*1000").run();
   await pruneReports(db);
+  const retained = JSON.parse((await db.prepare("SELECT counts FROM deals").first()).counts);
+  assert.equal(retained.trace.length, 2);
+  await pruneReports(db, 0);
   const saved = JSON.parse((await db.prepare("SELECT counts FROM deals").first()).counts);
   assert.equal(saved.trace, undefined);
-  assert.equal(saved.arrivals, undefined);
+  assert.equal(saved.arrivals.A.profile, profile);
   assert.equal(saved.actions.misplay, 1);
 });
 

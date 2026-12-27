@@ -54,8 +54,7 @@ try {
   const invite = a.url();
   assert.match(invite, /\/join\/\d{3}\/[\da-f]{12}$/);
   await b.goto(invite);
-  await b.locator(".stats-note summary").tap();
-  await b.uncheck("#repeatPlay");
+  await b.evaluate(() => localStorage.setItem("barHanabiVisits", "off"));
   await b.tap("#inviteButton");
   await b.waitForFunction(() => state.isOnline && state.mySeat === "B");
   await a.waitForFunction(() => state.room.presence.B);

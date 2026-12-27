@@ -48,11 +48,12 @@ export async function recordLobby(db) {
   }
 }
 
-export async function pruneReports(db) {
-  await db.batch([
-    db.prepare("DELETE FROM deals WHERE created < unixepoch('now','-365 days')*1000"),
-    db.prepare(`UPDATE deals SET counts=json_remove(counts, '$.trace', '$.arrivals')
-      WHERE created < unixepoch('now','-35 days')*1000 AND json_type(counts, '$.trace') IS NOT NULL`),
-    db.prepare("DELETE FROM lobby WHERE day < date('now','-365 days')")
-  ]);
+// Preserve counts and repeat-play data. Only compact older, bulky turn histories
+// when D1 is approaching the 500 MB Free limit. Bound work per scheduled run.
+export async function pruneReports(db, thresholdBytes = 400_000_000) {
+  const { meta } = await db.prepare("SELECT 1").run();
+  if (!(meta.size_after >= thresholdBytes)) return;
+  await db.prepare(`UPDATE deals SET counts=json_remove(counts, '$.trace')
+    WHERE id IN (SELECT id FROM deals WHERE created < unixepoch('now','-35 days')*1000
+      AND json_type(counts, '$.trace') IS NOT NULL ORDER BY created LIMIT 500)`).run();
 }

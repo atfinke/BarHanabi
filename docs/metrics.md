@@ -10,7 +10,7 @@ Rooms retire after 24 hours without an open player connection. Archived deals re
 
 ## D1
 
-D1 receives a random deal ID, revision, last action sequence, timing, connection counts, status, aggregate counters and a temporary turn history. Private hands, room player IDs, seat credentials, invite tags and room codes stay out of these records. Only the owner should have access to reports. Daily cleanup drops the turn history and arrivals after 35 days and deletes summaries and lobby totals after 365 days. Free storage limits may require earlier intervention.
+D1 receives a random deal ID, revision, last action sequence, timing, connection counts, status, aggregate counters and a compact turn history. Private hands, room player IDs, seat credentials, invite tags and room codes stay out of these records. Only the owner should have access to reports. Deal summaries, arrivals and lobby totals have no scheduled expiration. At 400 MB of the 500 MB D1 Free limit, daily cleanup can remove turn traces from up to 500 of the oldest deals over 35 days old. The counts and browser profiles survive compaction. Monitor storage and archive before reaching capacity.
 
 A move and its pending summary commit in the same SQLite transaction. The five-second alarm coalesces writes and sends at most 16 summaries per batch. Monotonic revisions and event sequences protect against retries. The local copy is cleared only on matching revision after D1 succeeds. Retry delays grow from 15 seconds to one day. After six retries the row is parked. Alert on `summary_paused`. Inspect pending rows, resolve D1 availability and requeue the affected rows by setting due and attempt to zero and scheduling the room alarm. A later update to the deal also resumes delivery. No per-frame reporting or periodic idle heartbeat runs.
 
@@ -50,7 +50,7 @@ The report covers deals created today and the preceding 27 UTC days. Top-level a
 
 The game records a portfolio referral category only on a tagged arrival. It removes the tags before sharing. Each seat's first accepted move consumes that referral. A rematch, invite recipient or reconnect cannot duplicate the credit. The categories are self-reported. They support comparisons of aggregate starts per source.
 
-The lobby's **Game analytics** control lets a browser decline repeat-play measurement for new rooms. By default, a random game-specific ID in local storage expires after 90 days. Disabling measurement deletes that ID. Access to existing rooms still depends on the separate seat cookie. The report counts distinct IDs that took a turn and the subset with first turns on two or more UTC days across deals. These are browser profiles. Shared devices, clearing storage, opting out and rotation affect coverage.
+New random game-specific IDs persist until the browser clears local storage. Previously saved opt-outs and ID expiration dates are honored. An expired ID is replaced on the next visit that needs one. Access to existing rooms still depends on the separate seat cookie. The report counts distinct IDs that took a turn and the subset with first turns on two or more UTC days across deals. These are browser profiles. Shared devices, clearing storage, opting out and rotation affect coverage.
 
 ### Turn details
 
@@ -60,6 +60,6 @@ New deals store a bounded sequence in `counts.trace`. Order gives the turn numbe
 * A play, bomb or discard stores suit, rank, previous stack level, slot in hand order, age in turns, turns since the last positive clue and counts of remaining possible ranks, colors and identities. A positive color clue can still leave Rainbow possible. The labels none, rank, color and both refer to positive clues. Deductions from other information are reflected in the possibility counts.
 * `lost` measures only the additional drop in the reachable score ceiling from losing the last available copy, allowing for already unreachable ranks. Terminal bombs count even when the displayed counter stays capped.
 
-The turn sequence shares the existing outbox write. The daily cleanup adds one update per expired detailed deal. Local examples with 82 Classic and 102 Rainbow turns used roughly 14–18 KB of JSON per deal, falling to about 600 bytes after cleanup. Allow extra space for indexes and SQLite pages. Check actual billed rows and storage against the [shared budget](cloudflare.md#capacity-and-evidence).
+The turn sequence shares the existing outbox write. Cleanup checks database size once daily and uses one update per compacted deal. Local examples with 82 Classic and 102 Rainbow turns used roughly 14–18 KB of JSON per deal, falling to about 600 bytes after cleanup. Allow extra space for indexes and SQLite pages. Check actual billed rows and storage against the [shared budget](cloudflare.md#capacity-and-evidence).
 
 In local D1 a report over 100 copies of a 102-turn Rainbow fixture read 13,202 rows across four queries. Most reads came from expanding turns for the card and clue breakdowns. Run on demand. Check actual row counts before increasing frequency as traffic grows.
