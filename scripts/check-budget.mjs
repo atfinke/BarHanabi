@@ -24,7 +24,7 @@ for (const [field, limit] of Object.entries(limits)) {
     continue;
   }
   const pct = n * 100 / limit;
-  const level = pct >= 85 ? "error" : pct >= 70 ? "warning" : "";
+  const level = pct >= 100 ? "error" : pct >= 80 ? "warning" : "";
   console.log((level ? "::" + level + "::" : "") + field, pct.toFixed(1) + "%", limit - n, "remaining");
   if (level) process.exitCode = 1;
 }

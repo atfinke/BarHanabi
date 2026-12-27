@@ -8,7 +8,7 @@ export function runtime(resourcePersistencePath, options = {}) {
   if (options.checkLive) {
     if (config.name !== "bar-hanabi" || config.env.REPORTS.id !== "00000000-0000-4000-b000-000000000001" ||
         config.env.STAGE.value !== "live" || config.workersDev ||
-        config.domains?.length !== 1 || config.domains[0] !== "hanabi.andrewfinke.com") {
+        config.previewUrls || config.domains?.length || config.env.PUBLIC_ORIGIN.value !== "https://hanabi.andrewfinke.com") {
       throw new Error("Expected the live configuration with a dummy database");
     }
   } else if (config.name !== "bar-hanabi-preview") throw new Error("Build the isolated preview first");

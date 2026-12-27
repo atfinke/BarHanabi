@@ -66,10 +66,20 @@ jobs:
           npx --no-install cf deploy --prebuilt --dry-run
       - name: Apply additive schema and release the validated build
         env:
+          GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           test -n "$CLOUDFLARE_API_TOKEN"
+          # Only the initial handoff from the known API deployment needs --force.
+          flags=()
+          current=$(curl -fsS --retry 2 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/bar-hanabi/deployments" |
+            jq -er '.result.deployments[0] | select((.versions | length) == 1 and .versions[0].percentage == 100) | .versions[0].version_id')
+          if [[ "$current" == "c923feb7-7117-4148-be5c-9885a87df32b" ]]; then
+            flags+=(--force)
+          fi
           npx --no-install cf d1 get "$HANABI_D1_ID" | jq -e '(.result // .).name == "hanabi-reports"'
           npx --no-install cf d1 query "$HANABI_D1_ID" --sql="$(cat migrations/0001_reports.sql)" --quiet
-          npx --no-install cf deploy --prebuilt
+          npx --no-install cf deploy --prebuilt --tag "${GITHUB_SHA:0:10}" "${flags[@]}"
