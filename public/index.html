@@ -172,9 +172,11 @@
 
           <section class="replay-panel hidden" id="replayPanel" aria-label="Replay controls">
             <button type="button" id="replayPreviousButton" aria-label="Previous replay event"><svg class="icon prev" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
-            <input id="replayTimeline" type="range" min="0" max="0" value="0" aria-label="Replay timeline">
+            <div class="replay-track" id="replayTrack">
+              <div id="replayMarkers" aria-hidden="true"></div>
+              <input id="replayTimeline" type="range" min="0" max="0" value="0" aria-label="Replay timeline">
+            </div>
             <button type="button" id="replayNextButton" aria-label="Next replay event"><svg class="icon next" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
-            <button type="button" id="replayCsvButton" aria-label="Download replay CSV" title="Download CSV"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 16v4h16v-4"/></svg></button>
           </section>
         </div>
       </section>
@@ -219,6 +221,7 @@
           <div class="settings-controls">
             <button class="settings-action-button" type="button" id="resetButton"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 2 7"/></svg><span id="restartLabel">Restart</span></button>
             <button class="settings-action-button danger-outline" type="button" id="forfeitButton"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4c6-4 9 4 15 0v10c-6 4-9-4-15 0"/></svg>Forfeit</button>
+            <button type="button" id="replayCsvButton" class="settings-action-button" hidden aria-label="Download replay CSV" title="Download CSV"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 16v4h16v-4"/></svg>Export CSV</button>
             <label class="settings-toggle" for="autoCluePreviewToggle" title="Auto-send a clue when there is only one valid option">
               <svg class="icon clue" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2c-.7 6.3-1.9 8.7-9 10 7.1 1.1 8.3 3.6 9 10 .8-6.4 2-8.9 9-10-7-1.3-8.2-3.7-9-10ZM20 2v4m-2-2h4"/></svg>
               <span>Auto clue</span>

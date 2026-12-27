@@ -131,6 +131,8 @@ const forfeitButton = document.querySelector("#forfeitButton");
 const replayPanel = document.querySelector("#replayPanel");
 const replayPreviousButton = document.querySelector("#replayPreviousButton");
 const replayNextButton = document.querySelector("#replayNextButton");
+const replayTrack = document.querySelector("#replayTrack");
+const replayMarkers = document.querySelector("#replayMarkers");
 const replayTimeline = document.querySelector("#replayTimeline");
 const replayCsvButton = document.querySelector("#replayCsvButton");
 const selfFlipButton = document.querySelector("#selfFlipButton");
@@ -276,6 +278,13 @@ deckReveal.addEventListener("click", (event) => {
   }
 });
 window.addEventListener("keydown", (event) => {
+  if (replayIsOpen() && !gameView.inert && !resultSheet.open && !confirmSheet.open && !discardSheet.open &&
+      !event.altKey && !event.metaKey && !event.ctrlKey && event.target !== replayTimeline &&
+      (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+    event.preventDefault();
+    stepReplay(event.key === "ArrowLeft" ? -1 : 1);
+    return;
+  }
   if (event.key === "Escape" && !deckReveal.classList.contains("hidden")) {
     closeDeckReveal();
   } else if (event.key === "Escape" && !clueChooser.classList.contains("hidden")) {
@@ -1094,7 +1103,11 @@ function renderTurnLabel() {
     ? "Reconnecting…"
     : replayIsOpen() ? replayStatusText() : turnStatusText(state.room.turnSeat === state.mySeat);
   if (turnStatus.textContent !== label) turnStatus.textContent = label;
-  turnStatus.setAttribute("aria-label", `${label.replace(/…$/, "")}. Double tap to switch player`);
+  const event = replayIsOpen() ? currentReplayEvent() : null;
+  const action = event ? replayActionLabel(event) : "";
+  turnStatus.dataset.action = action;
+  turnStatus.dataset.outcome = event ? replayMilestone(event) || (event.clue ? "clue" : "") : "";
+  turnStatus.setAttribute("aria-label", [label.replace(/…$/, ""), action, "Double tap to switch player"].filter(Boolean).join(". "));
 }
 
 function renderTableControls(tableRoom) {
@@ -1242,6 +1255,39 @@ function replayRoom() {
   };
 }
 
+function replayMilestone(event) {
+  if (event.type !== "play") return "";
+  if (event.result?.type === "discard") return "miss";
+  return event.result?.rank === 5 ? "complete" : "";
+}
+
+function replayActionLabel(event) {
+  if (event.type === "start") return "Opening deal";
+  const who = (event.actorSeat || event.seat) === state.mySeat ? "You" : "Partner";
+  if (event.type === "layout") return who + " rearranged";
+  if (event.clue) return who + " clued " + event.clue.value;
+  if (!event.card) return "";
+  const verb = event.type === "discard" ? "discarded" : replayMilestone(event) === "miss" ? "misplayed" : "played";
+  return [who, verb, event.card.color, event.card.rank].join(" ");
+}
+
+let markedTimeline;
+function updateReplayTrack(events, index) {
+  const last = Math.max(1, events.length - 1);
+  replayTrack.style.setProperty("--progress", (100 * index / last) + "%");
+  if (markedTimeline === events) return;
+  markedTimeline = events;
+  replayMarkers.replaceChildren();
+  events.forEach((event, i) => {
+    const milestone = replayMilestone(event);
+    if (!milestone) return;
+    const dot = document.createElement("i");
+    dot.className = milestone;
+    dot.style.left = (100 * i / last) + "%";
+    replayMarkers.append(dot);
+  });
+}
+
 function replayStatusText() {
   const events = replayTimelineEvents();
   if (events.length === 0) return "Replay";
@@ -1300,7 +1346,10 @@ function renderReplayPanel() {
   replayCsvButton.disabled = !isEnded;
   replayTimeline.max = String(Math.max(0, events.length - 1));
   replayTimeline.value = String(index);
-  if (replayIsOpen()) replayTimeline.setAttribute("aria-valuetext", replayStatusText());
+  updateReplayTrack(events, index);
+  if (replayIsOpen()) {
+    replayTimeline.setAttribute("aria-valuetext", replayStatusText() + ". " + replayActionLabel(events[index]));
+  }
 }
 
 function renderReplaySettingsControls() {
@@ -1309,6 +1358,7 @@ function renderReplaySettingsControls() {
   document.querySelector("#restartLabel").textContent = isEnded ? "Rematch" : "Restart";
   forfeitButton.classList.toggle("hidden", !hasActiveRoom);
   forfeitButton.disabled = !hasActiveRoom;
+  replayCsvButton.hidden = !isEnded;
   replayLayoutStepsSetting.classList.toggle("hidden", !isEnded);
   replayLayoutStepsToggle.disabled = !isEnded;
   replayLayoutStepsToggle.checked = Boolean(state.replay.settings?.showLayoutCheckpoints);
@@ -1325,6 +1375,7 @@ function closeReplay(options = {}) {
 }
 
 function resetReplayState(options = {}) {
+  markedTimeline = null;
   cancelReplayActionAnimation();
   if (confirmSheet.open) confirmSheet.close("cancel");
   if (resultSheet.open) resultSheet.close();
@@ -1485,6 +1536,8 @@ function renderReplayHandButtons() {
   opponentFlipButton.hidden = !show;
   if (!show) return;
 
+  selfFlipButton.setAttribute("aria-pressed", String(replayHandView(state.mySeat) === "knowledge"));
+  opponentFlipButton.setAttribute("aria-pressed", String(replayHandView(opponentSeat()) === "knowledge"));
   selfFlipButton.title = replayHandView(state.mySeat) === "knowledge" ? "Show cards" : "Show knowledge";
   opponentFlipButton.title = replayHandView(opponentSeat()) === "knowledge" ? "Show cards" : "Show knowledge";
   selfFlipButton.setAttribute("aria-label", `${selfFlipButton.title}, your hand`);

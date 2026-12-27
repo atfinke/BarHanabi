@@ -403,7 +403,26 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   30% { opacity: 1; }
   100% { opacity: .36; }
 }
-.game[data-replay="open"] .turn-title { font-size: clamp(.8rem, 3.8vw, 1rem); }
+.game[data-replay="open"] .turn-title {
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  font-size: .72rem;
+  line-height: 1.24;
+  letter-spacing: .01em;
+  color: var(--muted);
+  font-weight: 700;
+}
+.game[data-replay="open"] .turn-title::before {
+  content: attr(data-action);
+  font-size: clamp(.75rem, 3.85vw, 1.04rem);
+  font-weight: 800;
+  letter-spacing: -.025em;
+  color: var(--text);
+}
+.game[data-replay="open"] .turn-title[data-outcome="miss"]::before { color: #ff9b81; }
+.game[data-replay="open"] .turn-title[data-outcome="clue"]::before { color: var(--clue); }
+.game[data-replay="open"] .turn-title[data-outcome="complete"]::before { color: var(--gold); }
 .settings-button, .settings-close-button {
   width: 44px;
   display: grid;
@@ -1138,35 +1157,75 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
 
 .replay-panel {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.replay-panel button { min-height: 44px; height: 44px; font-size: .8rem; }
-#replayTimeline {
+.replay-panel button {
+  height: 44px;
+  background: var(--surface-strong);
+  border-color: #afc5ff20;
+}
+.replay-panel button:disabled { background: transparent; color: #687697; }
+.replay-track {
+  position: relative;
+  margin-inline: 9px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+}
+.replay-track::before {
+  content: "";
   width: 100%;
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--mint) var(--progress, 0%), #435273 var(--progress, 0%));
+}
+#replayMarkers { position: absolute; inset: 0; display: flex; align-items: center; pointer-events: none; }
+.replay-track i {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--gold);
+  translate: -50% -8px;
+}
+.replay-track i.miss { background: var(--accent); translate: -50% 8px; }
+#replayTimeline {
+  position: absolute;
+  inset: 0 -9px;
+  width: calc(100% + 18px);
   padding: 0;
+  margin: 0;
+  cursor: pointer;
   min-width: 0;
-  accent-color: var(--accent);
   border: none;
   appearance: none;
   background: none;
+  touch-action: pan-y;
 }
-#replayTimeline::-webkit-slider-runnable-track {
-  height: 5px;
-  border-radius: 5px;
-  background: #ffffff38;
-}
+#replayTimeline::-webkit-slider-runnable-track { height: 18px; background: none; }
+#replayTimeline::-moz-range-track { background: none; }
 #replayTimeline::-webkit-slider-thumb {
   appearance: none;
-  width: 19px;
-  height: 19px;
-  margin-top: -7px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 2px 8px #0004;
+  background: var(--text);
+  box-shadow: 0 0 0 3px #0a102088, 0 2px 8px #0006;
 }
+#replayTimeline::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: var(--text);
+  box-shadow: 0 0 0 3px #0a102088;
+}
+.replay-track:active { filter: brightness(1.12); }
+.hand-flip-button[aria-pressed="true"] { color: var(--mint); background: radial-gradient(circle, #71e4bf1f 49%, transparent 51%); }
+#replayCsvButton { color: #ccdaef; }
+#replayCsvButton .icon { width: 17px; }
 
 .knowledge-grid {
   position: absolute;
@@ -1546,7 +1605,7 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   pointer-events: none;
 }
 .settings-action-button { order: 1; margin-top: 20px; min-height: 48px; font-size: .92rem; }
-.settings-action-button:has(+ .hidden), .clue-choice-button:only-child { grid-column: 1 / -1; }
+.clue-choice-button:only-child { grid-column: 1 / -1; }
 .danger-outline { color: #ffad94; border-color: #ff937953; background: #382331; }
 #confirmSheet { width: min(100% - 36px, 360px); padding: 22px; }
 #confirmDetail { margin: 10px 0 22px; font-size: .94rem; line-height: 1.5; color: #bdc8df; }
@@ -1754,7 +1813,6 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   .table-state { padding-inline: 1px; }
   .stat-strip > * { gap: 4px; }
   .stat-strip .icon { width: 18px; }
-  .game[data-replay="open"] .turn-title { font-size: .73rem; }
   .result-stats { font-size: .77rem; }
 }
 /* Keep Safari's loupe and image callouts off playing pieces and sheets.
@@ -1870,6 +1928,7 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   .stat-strip > * { gap: 4px; }
   .stat-strip strong { font-size: 1rem; }
   .turn-title { font-size: 1rem; }
+  .game[data-replay="open"] .turn-title::before { font-size: .74rem; }
   .final-link { font-size: .76rem; }
   .hand-flip-button { margin-top: 8px; }
   .pile-label { min-width: 0; font-size: .55rem; }
