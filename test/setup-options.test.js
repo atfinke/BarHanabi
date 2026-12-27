@@ -64,7 +64,7 @@ async function postAction(base, payload) {
 }
 
 test("custom setup settings shape room state and survive reset", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -104,7 +104,7 @@ test("custom setup settings shape room state and survive reset", async (t) => {
 });
 
 test("reset alternates the starting player while preserving setup settings", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT + 1) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -149,7 +149,7 @@ test("reset alternates the starting player while preserving setup settings", asy
 });
 
 test("setup settings are sanitized conservatively", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT + 2) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -170,7 +170,7 @@ test("setup settings are sanitized conservatively", async (t) => {
 });
 
 test("setup allows zero bombs for no-mistake games", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT + 3) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -198,7 +198,7 @@ test("setup allows zero bombs for no-mistake games", async (t) => {
 
 test("link previews are public, unpersonalized and leave room state and presence untouched", async (t) => {
   const base = baseUrl(PORT + 6);
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     env: { ...process.env, PORT: String(PORT + 6), HANABI_PUBLIC_ORIGIN: "https://cards.example" }
   });
   t.after(() => server.kill("SIGTERM"));

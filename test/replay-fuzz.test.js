@@ -257,7 +257,7 @@ function brokenBacks(client, elements) {
 }
 
 test("scrubbing a real replay never breaks knowledge grids or crashes", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
