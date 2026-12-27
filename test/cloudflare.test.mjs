@@ -241,6 +241,8 @@ test("private breakdown counts the terminal bomb once and preserves summaries un
   assert.equal(saved.trace, undefined);
   assert.equal(saved.arrivals.A.profile, profile);
   assert.equal(saved.actions.misplay, 1);
+  assert.deepEqual(saved.strategy.plays, { blocked: [1, 1], red5: [1, 1], rank: [1, 1] });
+  assert.equal(saved.strategy.bombLoss, 1);
 });
 
 test("duplicate tabs share a seat, a dropped drag rolls back, and unrelated tables stay independent", async t => {

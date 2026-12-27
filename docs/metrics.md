@@ -52,6 +52,20 @@ The game records a portfolio referral category only on a tagged arrival. It remo
 
 New random game-specific IDs persist until the browser clears local storage. Previously saved opt-outs and ID expiration dates are honored. An expired ID is replaced on the next visit that needs one. Access to existing rooms still depends on the separate seat cookie. The report counts distinct IDs that took a turn and the subset with first turns on two or more UTC days across deals. These are browser profiles. Shared devices, clearing storage, opting out and rotation affect coverage.
 
+### Private dashboard
+
+New deals keep a small `counts.strategy` summary in the existing D1 write. The dashboard uses completed games, excluding forfeits. Each play adds one attempt to three independent groups in `strategy.plays`. Each group stores `[attempts, bombs]`. The groups describe the played face (for example `red5`), the positive clues on that card (`none`, `rank`, `color`, `both`) and what the player could deduce immediately before playing.
+
+* `safe` means every possible identity fit the stacks. A rank-one clue on the first turn can be enough.
+* `risk` means only some identities fit.
+* `blocked` means none fit.
+
+The possibilities account for clues, the visible partner hand, discards and fireworks. They cannot reveal the player's intentions or the pair's conventions. The dashboard never guesses these categories for older games.
+
+`bombLoss` and `discardLoss` add up the reductions in the attainable score from losing last copies. The difference between the maximum score, points earned and those two losses counts points still unscored when the game stopped. Games with only a final score can contribute to the score distribution but cannot explain the missing points.
+
+The summary survives turn cleanup. The dashboard reads older traces for face, clue and point-loss breakdowns when available. In local D1 with 100 copies of one 102-turn Rainbow game, the dashboard read 805 rows compared with 12,804 for the four-query local script. The new summary occupied 404 bytes in a 17,941-byte example. Actual costs depend on volume and older traces.
+
 ### Turn details
 
 New deals store a bounded sequence in `counts.trace`. Order gives the turn number. Each move includes the acting seat, gap in milliseconds since creation or the previous action, and the pre-turn score, deck size, hints and bomb count. No drag samples, draft clues or layout checkpoints enter this sequence.

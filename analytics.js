@@ -27,7 +27,8 @@ function lostPoints(table, { color, rank }) {
 
 // Use the committed pre-action state. Only the played/discarded face, clue
 // information and derived counts cross into D1. The private card keys stay here.
-function traceTurn(room, game, trace, event) {
+function traceTurn(room, game, counts, event) {
+  const { trace, strategy } = counts;
   const { preTable: table, actorSeat: seat, cardId } = event;
   const turn = trace.length + 1;
   const timing = Math.max(0, event.at - (game.last ?? room.createdAt));
@@ -47,11 +48,30 @@ function traceTurn(room, game, trace, event) {
   const clue = facts.possibleRanks ? (facts.possibleColors ? "both" : "rank") : (facts.possibleColors ? "color" : "none");
   const known = event.preKnowledge[seat].cards[cardId];
   const action = event.type === "discard" ? "discard" : event.playable ? "play" : "bomb";
+  const lost = action === "play" ? 0 : lostPoints(table, event.card);
+  // Classify the decision before the card is revealed. A rank clue can
+  // guarantee a play even with several colors left. Include only deals that
+  // started with strategy counters so each comparison covers the whole deal.
+  if (strategy) {
+    if (action === "discard") strategy.discardLoss += lost;
+    else {
+      const ready = known.identities.filter(face => face.rank === table.fireworks[face.color] + 1).length;
+      const confidence = !ready ? "blocked" : ready === known.identities.length ? "safe" : "risk";
+      // Three independent histograms. Each bin holds [attempts, bombs].
+      // This keeps the report cheap without retaining another turn history.
+      for (const key of [confidence, suit + rank, clue]) {
+        const bin = strategy.plays[key] ??= [0, 0];
+        bin[0]++;
+        if (action === "bomb") bin[1]++;
+      }
+      strategy.bombLoss += lost;
+    }
+  }
   trace.push({ ...step, action, suit, rank, clue, stack: table.fireworks[suit],
     slot: event.preHands[seat].findIndex(card => card.id === cardId) + 1,
     age: turn - (game.drawn[cardId] || 0), sinceClue: game.touched[cardId] ? turn - game.touched[cardId] : null,
     ranks: known.ranks.length, colors: known.colors.length, possibilities: known.identities.length,
-    lost: action === "play" ? 0 : lostPoints(table, event.card) });
+    lost });
   delete game.drawn[cardId];
   delete game.touched[cardId];
   if (event.replacementCard) game.drawn[event.replacementCard.id] = turn;
@@ -79,8 +99,9 @@ function createMetrics(rooms, record, now = Date.now) {
       if (old.started) counts.abandonedByRestart++;
     }
     const { includeRainbow, maxBombs, maxHints } = room.settings;
-    counts.schema = 2;
+    counts.schema = 3;
     counts.trace = [];
+    counts.strategy = { plays: {}, bombLoss: 0, discardLoss: 0 };
     counts.settings[includeRainbow ? "rainbow" : "classic"]++;
     increment(counts.settings.hints, maxHints);
     increment(counts.settings.bombs, maxBombs);
@@ -140,7 +161,7 @@ function createMetrics(rooms, record, now = Date.now) {
       if (game.drawn && event.preTable) {
         const entry = counts.arrivals?.[event.actorSeat];
         if (entry) entry.day ??= new Date(event.at).toISOString().slice(0, 10);
-        traceTurn(room, game, counts.trace, event);
+        traceTurn(room, game, counts, event);
       }
       if (!game.started) {
         counts.started++;
