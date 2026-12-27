@@ -112,7 +112,7 @@ function rankClueLabel(rank, count) {
 }
 
 test("retired built-in clue-card actions are rejected by the system clue flow", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -156,7 +156,7 @@ test("retired built-in clue-card actions are rejected by the system clue flow", 
 });
 
 test("committed clues must name the exact selected rank or color set", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -231,7 +231,7 @@ test("committed clues must name the exact selected rank or color set", async (t)
 });
 
 test("rainbow-only selections can be clued as absent colors only", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -276,7 +276,7 @@ test("rainbow-only selections can be clued as absent colors only", async (t) => 
 });
 
 test("live clue previews do not clear the previous committed clue", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]

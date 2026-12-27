@@ -3,12 +3,26 @@
   "version": "0.1.0",
   "private": true,
   "description": "A tiny two-phone Hanabi table app.",
-  "main": "server.js",
+  "main": "worker/index.mjs",
   "scripts": {
-    "start": "node server.js",
-    "check": "node --check server.js"
+    "start": "node scripts/local.mjs",
+    "check": "node --check server.js && node --check public/app.js && node --check worker/index.mjs",
+    "build": "cf build",
+    "test": "node --test test/*.test.js test/*.test.mjs",
+    "test:phones": "node scripts/phones.mjs",
+    "test:load": "node scripts/load.mjs",
+    "pretest": "npm run build",
+    "prestart": "npm run build"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.3",
+    "cf": "1.4.0",
+    "miniflare": "5.20261217.1",
+    "playwright": "1.66.1",
+    "vite": "8.4.6",
+    "ws": "8.23.4"
   }
 }

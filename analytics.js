@@ -1,7 +1,3 @@
-const { randomUUID } = require("node:crypto");
-const fs = require("node:fs/promises");
-const path = require("node:path");
-
 // Each ID belongs to one seat in one room across rematches. Keep these
 // fields out of the client-visible player and replay objects.
 function gameRecord(room, game, event) {
@@ -42,8 +38,8 @@ function createMetrics(rooms, record, now = Date.now) {
     increment(counts.settings.hints, maxHints);
     increment(counts.settings.bombs, maxBombs);
     games.set(room, {
-      id: randomUUID(),
-      playerIds: old?.playerIds || { A: randomUUID(), B: randomUUID() },
+      id: crypto.randomUUID(),
+      playerIds: old?.playerIds || { A: crypto.randomUUID(), B: crypto.randomUUID() },
       connection: old?.connection || { seen: new Set(), online: new Set(), lastExit: room.createdAt },
       seq: 0, started: false, replayed: false, exported: false, finished: false
     });
@@ -74,7 +70,7 @@ function createMetrics(rooms, record, now = Date.now) {
     for (const event of events.slice(-2)) {
       if (event.seq <= game.seq) continue;
       game.seq = event.seq;
-      record(gameRecord(room, game, event));
+      record?.(gameRecord(room, game, event));
       if (event.type === "end-game") {
         game.finished = true;
         counts.outcomes[room.endReason]++;
@@ -126,66 +122,22 @@ function createMetrics(rooms, record, now = Date.now) {
     }
     return { ...counts, asOf, inactive, unfilled };
   }
-  return { begin, connected, disconnected, accepted, replay, report,
+  // The room stores this cursor alongside the accepted events. Rematches share
+  // seat IDs and connection history, but start a new set of deal counters.
+  function snapshot(room) {
+    const game = games.get(room);
+    const { seen, online, lastExit } = game.connection;
+    return { counts, game: { ...game, connection: { seen: [...seen], online: [...online], lastExit } } };
+  }
+  function restore(room, saved, carryCounts = true) {
+    if (carryCounts) Object.assign(counts, saved.counts);
+    const { seen, online, lastExit } = saved.game.connection;
+    games.set(room, { ...saved.game, connection: { seen: new Set(seen), online: new Set(online), lastExit } });
+  }
+  return { begin, connected, disconnected, accepted, replay, report, snapshot, restore,
     lobby() { counts.lobbyRequests++; },
     rejected() { counts.rejectedMoves++; }
   };
 }
 
-// Serialize appends and rotation without waiting for disk during a move.
-// Keep the current segment and one previous segment on the server.
-function gameLog(dir) {
-  const file = path.join(dir, "games.jsonl");
-  let pending = Promise.resolve();
-  let size;
-  return (record) => {
-    const line = JSON.stringify(record) + "\n";
-    const length = Buffer.byteLength(line);
-    pending = pending.then(async () => {
-      if (size === undefined) {
-        await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-        try {
-          size = (await fs.stat(file)).size;
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-          size = 0;
-        }
-      }
-      if (size + length > 8 * 1024 * 1024) {
-        await fs.rename(file, path.join(dir, "games.previous.jsonl"));
-        size = 0;
-      }
-      await fs.appendFile(file, line, { mode: 0o600 });
-      size += length;
-    }).catch(() => {
-      size = undefined;
-      console.warn("Could not save game activity.");
-    });
-  };
-}
-
-function startMetrics(rooms, port) {
-  const dir = path.join(__dirname, ".hanabi-data", String(Number(port)));
-  const file = path.join(dir, "hanabi-metrics.json");
-  const metrics = createMetrics(rooms, gameLog(dir));
-  let busy = false;
-  const flush = async () => {
-    if (busy) return;
-    busy = true;
-    try {
-      await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-      const pending = file + ".tmp";
-      await fs.writeFile(pending, JSON.stringify(metrics.report(), null, 2) + "\n", { mode: 0o600 });
-      await fs.rename(pending, file);
-    } catch {
-      console.warn("Could not save aggregate game statistics.");
-    } finally {
-      busy = false;
-    }
-  };
-  setInterval(flush, 60000).unref();
-  flush();
-  return metrics;
-}
-
-module.exports = { createMetrics, startMetrics };
+module.exports = { createMetrics };

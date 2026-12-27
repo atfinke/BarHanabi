@@ -133,7 +133,7 @@ async function createReplayScenario() {
 }
 
 test("ended games expose replay actions, layout checkpoints, and perspective knowledge", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -422,7 +422,7 @@ test("ended games expose replay actions, layout checkpoints, and perspective kno
 test("forfeit ends the active game and preserves replay data", async (t) => {
   const port = await freePort();
   const base = "http://127.0.0.1:" + port;
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(port) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -452,7 +452,7 @@ test("forfeit ends the active game and preserves replay data", async (t) => {
 });
 
 test("replay CSV exposes pre-action hand state and newest pickup context", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]

@@ -4,3 +4,9 @@ node_modules/
 .deploy/
 .hanabi-data/
 screenshots/
+.cloudflare/
+.dev.vars*
+.env.*
+.local/
+*.sqlite*
+dist/

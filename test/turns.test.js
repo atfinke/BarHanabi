@@ -220,7 +220,7 @@ async function spendTwoHintsAndReturnToA(code, aCardId) {
 }
 
 test("three-digit codes identify separate rooms and a rematch preserves the room identity", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -240,7 +240,7 @@ test("three-digit codes identify separate rooms and a rematch preserves the room
 });
 
 test("play and discard actions must follow the active turn", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -482,7 +482,7 @@ test("play and discard actions must follow the active turn", async (t) => {
 });
 
 test("successful plays restore a hint and failed plays do not", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -519,7 +519,7 @@ test("successful plays restore a hint and failed plays do not", async (t) => {
 });
 
 test("hints stay within limits and zero hints block clue actions", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -576,7 +576,7 @@ test("hints stay within limits and zero hints block clue actions", async (t) => 
 });
 
 test("repeated draws leave arranged cards in place and visible", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -611,7 +611,7 @@ test("repeated draws leave arranged cards in place and visible", async (t) => {
 });
 
 test("drawing the last deck card starts one final turn per player", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -664,7 +664,7 @@ test("drawing the last deck card starts one final turn per player", async (t) =>
 });
 
 test("a game-ending final clue snapshots post-end state before the end-game event", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -734,7 +734,7 @@ test("a game-ending final clue snapshots post-end state before the end-game even
 });
 
 test("three bombs allow three failed plays before game over", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -766,7 +766,7 @@ test("three bombs allow three failed plays before game over", async (t) => {
 });
 
 test("active games keep remaining deck contents redacted", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -783,7 +783,7 @@ test("active games keep remaining deck contents redacted", async (t) => {
 });
 
 test("ended games expose remaining deck contents", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -817,7 +817,7 @@ test("ended games expose remaining deck contents", async (t) => {
 });
 
 test("one bomb allows one failed play before game over", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]
@@ -854,7 +854,7 @@ test("one bomb allows one failed play before game over", async (t) => {
 });
 
 test("zero bombs ends the game on the first failed play", async (t) => {
-  const server = spawn(process.execPath, ["server.js"], {
+  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
     stdio: ["ignore", "pipe", "pipe"]

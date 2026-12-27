@@ -1,5 +1,5 @@
 const HAND_SIZE = 5;
-const SEAT_DEBUG = new URLSearchParams(window.location.search).get("debug") === "true";
+const SEAT_DEBUG = isLocalDebugHost() && new URLSearchParams(window.location.search).get("debug") === "true";
 const TURN_STATUS_DOUBLE_TAP_MS = 450;
 const SEAT_SWITCH_PROMPT_GUARD_MS = 600;
 const RECONNECT_NOTICE_MS = 500;
@@ -7,9 +7,8 @@ const ACTION_MOVE_MS = 650;
 const DISCARD_MOVE_MS = 500;
 const REPLAY_ACTION_FLIP_MS = 220;
 const DRAW_CARD_MOVE_MS = 390;
-const CARD_LAYOUT_SYNC_MS = 64;
+const CARD_LAYOUT_SYNC_MS = 50;
 const CARD_LAYOUT_ANIMATION_MS = 220;
-const CARD_LAYOUT_REPLAY_SYNC_MS = 500;
 const DISCARD_CARD_WIDTH = 34;
 const DISCARD_CARD_HEIGHT = DISCARD_CARD_WIDTH * 510 / 322;
 const MISPLAY_DEFLECT_AT_MS = 550;
@@ -50,6 +49,9 @@ const state = {
   selectedCards: { A: [], B: [] },
   peerSelectedCards: { A: [], B: [] },
   previewNumber: 0,
+  commands: new Map(),
+  retries: 0,
+  queuedMoves: new Map(),
   layoutNumber: 0,
   localLayouts: {},
   layoutAnimationCardIds: {},
@@ -73,7 +75,6 @@ const state = {
   toastTimer: null,
   clueChooserResolve: null,
   deckRevealRenderKey: null,
-  layoutCheckpointTimer: null,
   replay: {
     data: null,
     isOpen: false,
@@ -324,7 +325,7 @@ document.querySelector("#viewReplay").addEventListener("click", () => {
   // The results sheet reads the replay automatically. Only count a deliberate view.
   if (state.replay.data && !state.replay.reported) {
     state.replay.reported = true;
-    fetch("/api/replay-view", {
+    fetch("/api/replay-view?" + roomQuery(), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: state.room.code, endedAt: state.replay.data.endedAt })
     }).catch(() => {});
@@ -400,7 +401,6 @@ window.addEventListener("online", () => {
 });
 
 applyPlayerPreferences(loadPlayerPreferences());
-installDebugActions();
 
 const initialRoom = readHashRoom();
 const invitePath = /^\/join(?:\/|$)/.test(window.location.pathname);
@@ -421,7 +421,7 @@ async function prepareInvite(code, tag) {
     const room = code && await request("/api/rooms?code=" + encodeURIComponent(code));
     if (state.currentCode) return;
     if (!room || room.inviteTag !== tag) return showInvalidInvite();
-    const known = seatForRoom(room.roomId, "");
+    const known = room.seat;
     if (known) {
       await enterRoom(code, { defaultSeat: known, tag });
       return;
@@ -533,6 +533,19 @@ async function enterRoom(code, options = {}) {
     showInvalidInvite();
     return;
   }
+  // A shared link is never a seat credential. A returning browser presents
+  // its room cookie, and the server alone assigns the viewing perspective.
+  try {
+    if (options.forceSeat && room.seat !== "A") throw new Error("Enable cookies to play.");
+    const query = new URLSearchParams({ code: room.code, roomId: room.roomId, tag: room.inviteTag });
+    const claim = await request("/api/claim?" + query, { method: "POST" });
+    state.mySeat = claim.seat;
+  } catch (error) {
+    leaveRoom(error.message);
+    return;
+  }
+  clearCommands();
+  state.retries = 0;
   resetLocalSelections();
   resetReplayState({ update: false });
   state.room = null;
@@ -540,11 +553,7 @@ async function enterRoom(code, options = {}) {
   // A short code may belong to an unrelated game after a server restart.
   state.roomId = room.roomId;
   state.inviteTag = room.inviteTag;
-  state.mySeat = options.forceSeat
-    ? normalizeSeatOption(options.defaultSeat, "A")
-    : seatForRoom(state.roomId, options.defaultSeat || "B");
   resetReplayHandViews();
-  rememberSeatForRoom(state.roomId, state.mySeat);
   state.partnerSeen = false;
   state.currentCode = normalizedCode;
   replaceGameUrl(roomShareUrl(normalizedCode));
@@ -595,18 +604,6 @@ function roomCodeStatus(code) {
     return { label: "", presence: "away", detail: "Partner away" };
   }
   return { label: code, presence: "code", detail: "Waiting" };
-}
-
-function roomSeatKey(roomId) {
-  return `barHanabiSeat:${roomId}`;
-}
-
-function seatForRoom(roomId, fallbackSeat) {
-  return normalizeSeatOption(storageGetItem(roomSeatKey(roomId)), fallbackSeat);
-}
-
-function rememberSeatForRoom(roomId, seat) {
-  storageSetItem(roomSeatKey(roomId), normalizeSeatOption(seat, "A"));
 }
 
 function storageGetItem(key) {
@@ -784,6 +781,7 @@ function switchSeat(nextSeat) {
   const normalizedSeat = normalizeSeatOption(nextSeat, state.mySeat);
   if (normalizedSeat === state.mySeat) return;
   state.partnerSeen = false;
+  clearCommands();
   cancelReplayActionAnimation();
   state.mySeat = normalizedSeat;
   resetReplayHandViews();
@@ -808,8 +806,10 @@ function leaveRoom(message) {
     state.events.close();
     state.events = null;
   }
-  window.clearTimeout(state.layoutCheckpointTimer);
-  state.layoutCheckpointTimer = null;
+  window.clearTimeout(state.retryTimer);
+  window.clearTimeout(state.handshake);
+  clearCommands();
+  state.queuedMoves.clear();
   state.currentCode = null;
   state.roomId = null;
   state.inviteTag = null;
@@ -853,23 +853,69 @@ function showFirstDeal() {
   });
 }
 
-function connectEvents(code) {
-  if (state.events) {
-    state.events.close();
+function roomQuery() {
+  return new URLSearchParams({ code: state.currentCode, roomId: state.roomId, deal: state.room?.deal || "" });
+}
+
+function clearCommands() {
+  for (const pending of state.commands.values()) {
+    window.clearTimeout(pending.timer);
+    pending.resolve(null);
   }
+  state.commands.clear();
+}
 
+function connectEvents(code) {
+  window.clearTimeout(state.retryTimer);
+  window.clearTimeout(state.handshake);
+  state.events?.close();
   setConnection(false);
-  state.events = new EventSource(`/events?code=${encodeURIComponent(code)}&seat=${encodeURIComponent(state.mySeat)}&roomId=${encodeURIComponent(state.roomId)}`);
+  const url = new URL("/events", window.location.origin);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.search = roomQuery();
+  if (SEAT_DEBUG) url.searchParams.set("debug", state.mySeat);
+  const socket = new WebSocket(url);
+  state.events = socket;
+  state.handshake = window.setTimeout(() => socket.close(), 10000);
 
-  state.events.addEventListener("state", (event) => {
-    if (event.target !== state.events) return;
-    // Keep the lobby visible until we have an actual deal for this seat.
+  socket.addEventListener("message", event => {
+    if (socket !== state.events) return;
+    const packet = JSON.parse(event.data);
+    if (packet.type === "motion") {
+      if (!state.room || replayIsOpen() || packet.turnId !== state.room.turnId || packet.seat !== opponentSeat()) return;
+      const player = playerForSeat(packet.seat);
+      const size = surfaceSizeFor(opponentHand);
+      for (const { cardId, layout } of packet.moves) {
+        const card = player.hand.find(card => card.id === cardId);
+        if (!card) continue;
+        card.layout = layout;
+        const element = cardElementById(opponentHand, cardId);
+        if (element) followPartnerCard(element, layout, size);
+      }
+      return;
+    }
+    if (packet.type !== "state") return;
+    window.clearTimeout(state.handshake);
+    const pending = state.commands.get(packet.id);
+    if (pending) {
+      window.clearTimeout(pending.timer);
+      state.commands.delete(packet.id);
+      if (packet.error && !pending.silent) showToast(packet.error);
+      if (pending.packet.type === "layout-checkpoint" && !state.activeDrag &&
+          ![...state.commands.values()].some(item => item.packet.type === "layout-checkpoint")) state.localLayouts = {};
+      pending.resolve(packet.error ? null : packet.room);
+      // Turn callers handle their own selection and animation cleanup.
+      if (!packet.error && pending.packet.type !== "layout-checkpoint") return;
+    }
     const firstDeal = !state.room;
     if (firstDeal) showFirstDeal();
-    applyRoomState(JSON.parse(event.data));
-    // Wait for the current turn before enabling actions or resending a draft.
-    if (!state.isOnline) {
+    const opening = !state.isOnline;
+    if (opening) state.isOnline = true;
+    applyRoomState(packet.room);
+    if (opening) {
+      state.retries = 0;
       setConnection(true);
+      for (const entry of state.commands.values()) sendCommand(entry);
       if (state.previewNumber > (state.room.previewNumber || 0)) {
         syncLiveClueSelection(opponentSeat(), { retry: true });
       }
@@ -880,37 +926,58 @@ function connectEvents(code) {
     }
   });
 
-  state.events.addEventListener("error", async (event) => {
-    if (event.target !== state.events) return;
-    if (!state.room) {
-      leaveRoom("Couldn’t connect to the room. Try again.");
-      return;
-    }
+  socket.addEventListener("close", () => {
+    if (socket !== state.events) return;
+    window.clearTimeout(state.handshake);
     setConnection(false);
-    // EventSource retries network interruptions, but stops on HTTP errors.
-    const source = event.target;
-    if (source.readyState !== EventSource.CLOSED) return;
-    const response = await fetch(`/api/rooms?code=${encodeURIComponent(code)}`).catch(() => null);
-    if (source !== state.events) return;
-    const lookup = response?.ok ? await response.json().catch(() => null) : null;
-    if (source !== state.events) return;
-    if (response?.status === 404 || (lookup && lookup.roomId !== state.roomId)) {
-      leaveRoom("Room expired. Create a new room.");
+    state.activeDrag?.cancel?.();
+    state.localLayouts = {};
+    for (const pending of state.commands.values()) window.clearTimeout(pending.timer);
+    if (++state.retries > 7) {
+      leaveRoom("Connection lost. Reopen the game.");
       return;
     }
-    window.setTimeout(() => {
-      if (source === state.events) reconnectCurrentRoom();
-    }, 3000);
+    const delay = Math.min(12000, 350 * 2 ** (state.retries - 1)) * (0.8 + Math.random() * 0.4);
+    state.retryTimer = window.setTimeout(async () => {
+      if (socket !== state.events) return;
+      if (state.retries === 2) {
+        const current = await request("/api/rooms?code=" + code).catch(error => error.status === 404 ? {} : null);
+        if (socket !== state.events) return;
+        if (current && (current.roomId !== state.roomId || !current.seat)) {
+          return leaveRoom("Game or seat expired.");
+        }
+      }
+      connectEvents(code);
+    }, delay);
   });
 }
 
 function reconnectCurrentRoom() {
-  if (!state.currentCode || !state.room) return;
+  if (!state.currentCode || !state.room || state.events?.readyState === WebSocket.CONNECTING) return;
+  state.activeDrag?.cancel?.();
+  state.localLayouts = {};
   connectEvents(state.currentCode);
 }
 
+function sendCommand(entry) {
+  window.clearTimeout(entry.timer);
+  if (++entry.attempts > 3) {
+    state.commands.delete(entry.packet.id);
+    entry.resolve(null);
+    state.localLayouts = {};
+    render();
+    showToast("Couldn’t confirm move. Check the table.");
+    return;
+  }
+  const source = state.events;
+  source.send(JSON.stringify(entry.packet));
+  entry.timer = window.setTimeout(() => {
+    if (source === state.events) source.close();
+  }, 8000);
+}
+
 function applyRoomState(nextRoom) {
-  if (nextRoom.updatedAt < state.room?.updatedAt) return;
+  if (nextRoom.deal === state.room?.deal && nextRoom.updatedAt < state.room?.updatedAt) return;
   const previousTableRoom = tableDisplayRoom();
   const deferRenderForDrag = Boolean(state.activeDrag);
   // Presence updates refer to the live room, even while viewing an earlier move.
@@ -920,14 +987,17 @@ function applyRoomState(nextRoom) {
     resetReplayState({ update: false });
   }
   // A restart before the first move also has version 1, with the other seat starting.
-  const newDeal = state.room && (nextRoom.version < state.room.version ||
+  const newDeal = state.room && (nextRoom.deal !== state.room.deal || nextRoom.version < state.room.version ||
     (nextRoom.version === 1 && nextRoom.turnSeat !== state.room.turnSeat));
   if (confirmSheet.open && (newDeal || nextRoom.status !== state.room?.status)) confirmSheet.close("cancel");
   if (newDeal && discardSheet.open) discardSheet.close();
   if (nextRoom.status === "ended" || newDeal) {
     closeClueChooserImmediately();
   }
-  if (newDeal) state.hasRenderedRoom = false;
+  if (newDeal) {
+    state.hasRenderedRoom = false;
+    state.localLayouts = {};
+  }
   const interrupted = liveActionAnimationActive() && (newDeal ||
     nextRoom.turnId !== state.room?.turnId || nextRoom.status !== state.room?.status);
   if (animation || interrupted || !state.hasRenderedRoom) cancelLiveFlight();
@@ -1013,31 +1083,22 @@ async function request(url, options = {}) {
 }
 
 async function action(payload, options = {}) {
-  if (!state.room) return;
-  const { code } = state.room;
-  const viewerSeat = state.mySeat;
-  const source = state.events;
-  try {
-    const updated = await request("/api/actions", {
-      method: "POST",
-      body: { code, roomId: state.roomId, viewerSeat, ...payload }
-    });
-    // The stream may already have delivered a later turn or a fresh deal.
-    if (code !== state.room?.code || viewerSeat !== state.mySeat) return null;
-    if (updated.updatedAt < state.room.updatedAt) return null;
-    if (payload.type !== "reset" && updated.version < state.room.version) return null;
-    // Presence can change without incrementing the turn's version.
-    if (updated.version === state.room.version && updated.updatedAt === state.room.updatedAt &&
-        updated.turnSeat === state.room.turnSeat) return state.room;
-    return updated;
-  } catch (error) {
-    if (error instanceof TypeError) {
-      if (!options.retry && source === state.events && state.isOnline) reconnectCurrentRoom();
-    } else if (!options.silent) {
-      showToast(error.message);
-    }
+  if (!state.room || !state.isOnline || state.events?.readyState !== 1) {
+    if (!options.silent) showToast("Reconnecting…");
     return null;
   }
+  if (payload.type === "motion" && state.events.bufferedAmount > 8192) return;
+  const packet = { ...payload, deal: state.room.deal, turnId: state.room.turnId };
+  if (packet.type === "clue-selection" || packet.type === "motion") {
+    state.events.send(JSON.stringify(packet));
+    return;
+  }
+  packet.id = crypto.randomUUID();
+  return new Promise(resolve => {
+    const entry = { packet, resolve, attempts: 0, silent: options.silent };
+    state.commands.set(packet.id, entry);
+    sendCommand(entry);
+  });
 }
 
 let sharingInvite = false;
@@ -1118,24 +1179,20 @@ async function copyTextToClipboard(text) {
   }
 }
 
-function scheduleAction(payload, options = {}) {
-  if (payload.type === "move-card") {
-    const card = playerForSeat(payload.seat)?.hand.find(item => item.id === payload.cardId);
-    state.layoutNumber = Math.max(state.layoutNumber, card?.layoutNumber || 0) + 1;
-    payload.layoutNumber = state.layoutNumber;
-  }
-  setTimeout(() => {
-    action(payload, options);
-  }, 0);
+function sendLayouts(moves, final) {
+  if (!moves.length || !state.isOnline) return;
+  action({ type: final ? "layout-checkpoint" : "motion", number: ++state.layoutNumber, moves },
+    { silent: !final });
 }
 
-function scheduleLayoutCheckpoint() {
-  window.clearTimeout(state.layoutCheckpointTimer);
-  state.layoutCheckpointTimer = window.setTimeout(() => {
-    state.layoutCheckpointTimer = null;
-    if (!state.room) return;
-    scheduleAction({ type: "layout-checkpoint", seat: state.mySeat }, { silent: true });
-  }, CARD_LAYOUT_REPLAY_SYNC_MS);
+// Keyboard and auto-rotation can change all five cards in one input event.
+function queueLayout(cardId, layout) {
+  if (!state.queuedMoves.size) Promise.resolve().then(() => {
+    const moves = [...state.queuedMoves.values()];
+    state.queuedMoves.clear();
+    sendLayouts(moves, true);
+  });
+  state.queuedMoves.set(cardId, { cardId, ...layout });
 }
 
 function render() {
@@ -1541,7 +1598,7 @@ async function fetchReplay(options = {}) {
   state.replay.loading = true;
   renderReplayPanel();
   try {
-    const response = await fetch(`/api/replay?code=${encodeURIComponent(requestedCode)}`);
+    const response = await fetch("/api/replay?" + roomQuery());
     const payload = await response.json();
     if (state.room?.code !== requestedCode) return;
     if (replay !== state.replay) return;
@@ -1573,7 +1630,7 @@ function downloadReplayCsv() {
   if (!state.room || state.room.status !== "ended") return;
 
   const anchor = document.createElement("a");
-  anchor.href = `/api/replay.csv?code=${encodeURIComponent(state.room.code)}`;
+  anchor.href = "/api/replay.csv?" + roomQuery();
   anchor.download = `bar-hanabi-${state.room.code}-replay.csv`;
   document.body.append(anchor);
   anchor.click();
@@ -2404,12 +2461,9 @@ function bindCardPointer(element, surface, player, card, options) {
     const now = Date.now();
     if (!force && now - gesture.lastSyncAt < CARD_LAYOUT_SYNC_MS) return;
     gesture.lastSyncAt = now;
-    scheduleAction({
-      type: "move-card",
-      seat: player.seat,
-      cardId: card.id,
-      ...gesture.latestLayout
-    });
+    if (!force && gesture.sent && layoutsEqual(gesture.sent, gesture.latestLayout)) return;
+    gesture.sent = gesture.latestLayout;
+    sendLayouts([{ cardId: card.id, ...gesture.latestLayout }], force);
   }
 
   function onPointerMove(moveEvent) {
@@ -2432,7 +2486,6 @@ function bindCardPointer(element, surface, player, card, options) {
     applyCardLayoutUpdate(surface, card, gesture.latestLayout, gesture.surfaceSize);
     if (manualRotationEnabled()) setRotationWheelAngle(gesture.latestLayout.rotation);
     sendMove(false);
-    scheduleLayoutCheckpoint();
   }
 
   function finishGesture(shouldCommit) {
@@ -2460,7 +2513,6 @@ function bindCardPointer(element, surface, player, card, options) {
       clearOwnChoice();
     } else if (moved) {
       sendMove(true);
-      scheduleLayoutCheckpoint();
     }
 
     gesture = null;
@@ -2529,13 +2581,7 @@ function animateOwnCardsToAutoRotation() {
       startLayoutAnimation(card.id, element, next, surfaceSize);
     }
 
-    scheduleAction({
-      type: "move-card",
-      seat: state.mySeat,
-      cardId: card.id,
-      ...next
-    }, { silent: true });
-    scheduleLayoutCheckpoint();
+    queueLayout(card.id, next);
   });
 }
 
@@ -2603,15 +2649,10 @@ function handleRotationWheelPointerDown(event) {
     const now = Date.now();
     if (!force && now - gesture.lastSyncAt < CARD_LAYOUT_SYNC_MS) return;
     gesture.lastSyncAt = now;
-    gesture.latestTargets.forEach(({ card, layout }) => {
-      scheduleAction({
-        type: "move-card",
-        seat: state.mySeat,
-        cardId: card.id,
-        ...layout
-      });
-    });
-    scheduleLayoutCheckpoint();
+    const changed = gesture.latestTargets.filter(({ layout }, index) =>
+      force || !gesture.sent || !layoutsEqual(layout, gesture.sent[index].layout));
+    gesture.sent = gesture.latestTargets;
+    sendLayouts(changed.map(({ card, layout }) => ({ cardId: card.id, ...layout })), force);
   }
 
   function applyRotation(pointer) {
@@ -2765,8 +2806,7 @@ function adjustRotation(delta, reset) {
     } else {
       applyCardLayoutUpdate(selfHand, card, next, size);
     }
-    scheduleAction({ type: "move-card", seat: state.mySeat, cardId: card.id, ...next });
-    scheduleLayoutCheckpoint();
+    queueLayout(card.id, next);
   }
   renderRotationWheel();
 }
@@ -3161,66 +3201,8 @@ async function actionSelected(seat, type) {
   }
 }
 
-function installDebugActions() {
-  if (!isLocalDebugHost()) return;
-  window.barHanabiDebug = {
-    playValid: debugPlayValid,
-    playManyValid: debugPlayManyValid
-  };
-}
-
 function isLocalDebugHost() {
   return ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
-}
-
-async function debugPlayValid(options = {}) {
-  if (!state.room) {
-    throw new Error("No active room.");
-  }
-
-  const seat = normalizeSeatOption(options.seat || state.mySeat, state.mySeat);
-  const cardId = options.cardId || debugCardIdForSeat(seat);
-  if (!cardId) {
-    throw new Error(`No card available for seat ${seat}.`);
-  }
-
-  const updated = await request("/api/debug/play-valid", {
-    method: "POST",
-    body: {
-      code: state.room.code,
-      viewerSeat: state.mySeat,
-      seat,
-      cardId
-    }
-  });
-  resetLocalSelections({ update: false, keepActionAnimations: true });
-  applyRoomState(updated);
-  return updated;
-}
-
-async function debugPlayManyValid(options = {}) {
-  const count = Math.max(1, Math.trunc(Number(options.count) || 6));
-  const delayMs = Math.max(0, Math.trunc(Number(options.delayMs) || 2900));
-  let latest = null;
-  for (let index = 0; index < count; index += 1) {
-    latest = await debugPlayValid(options);
-    if (index < count - 1 && delayMs > 0) {
-      await wait(delayMs);
-    }
-  }
-  return latest;
-}
-
-function debugCardIdForSeat(seat) {
-  const selectedId = selectedCardIds(seat)[0];
-  if (selectedId) return selectedId;
-  return playerForSeat(seat)?.hand[0]?.id || "";
-}
-
-function wait(ms) {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
 }
 
 async function giveClue() {
@@ -4158,7 +4140,7 @@ function canSelectOpponentCards() {
 }
 
 function canArrangeOwnCards() {
-  return state.room && state.room.status !== "ended";
+  return state.room && state.room.status !== "ended" && state.isOnline;
 }
 
 function canSelectOwnCards() {

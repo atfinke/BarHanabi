@@ -1,13 +1,4 @@
-const http = require("http");
-const fs = require("fs");
-const path = require("path");
-const crypto = require("crypto");
-
-const { renderPage, discoveryFile } = require("./site");
-
-const PORT = process.env.PORT || 3000;
-const DEBUG_ACTIONS_ENABLED = process.env.BAR_HANABI_DEBUG_ACTIONS === "1";
-const PUBLIC_DIR = path.join(__dirname, "public");
+// Platform-independent game rules. The caller authenticates the seat and commits a complete move.
 const HAND_SIZE = 5;
 const MAX_HINTS = 8;
 const MAX_BOMBS = 3;
@@ -20,10 +11,6 @@ const COLORS = [
   { id: "rainbow", label: "Rainbow" }
 ];
 
-const rooms = new Map();
-const subscribers = new Map();
-const metrics = require("./analytics").startMetrics(rooms, PORT);
-
 function buildDeck(colors) {
   const cards = [];
   const counts = { 1: 3, 2: 2, 3: 2, 4: 2, 5: 1 };
@@ -32,7 +19,7 @@ function buildDeck(colors) {
     for (const [rank, count] of Object.entries(counts)) {
       for (let i = 0; i < count; i += 1) {
         cards.push({
-          id: `${color.id}-${rank}-${i}-${crypto.randomUUID()}`,
+          id: crypto.randomUUID(),
           color: color.id,
           rank: Number(rank)
         });
@@ -68,25 +55,21 @@ function colorsForSettings(settings) {
   return COLORS.filter((color) => color.id !== "rainbow");
 }
 
+// Avoid modulo bias even for non-power-of-two deck and room sizes.
+function randomInt(n) {
+  const limit = 2 ** 32 - (2 ** 32 % n);
+  const sample = new Uint32Array(1);
+  do crypto.getRandomValues(sample); while (sample[0] >= limit);
+  return sample[0] % n;
+}
+
 function shuffle(cards) {
   const deck = [...cards];
   for (let i = deck.length - 1; i > 0; i -= 1) {
-    const j = crypto.randomInt(i + 1);
+    const j = randomInt(i + 1);
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
   return deck;
-}
-
-function createRoomCode() {
-  // Pick uniformly from the remaining codes, even when only one is free.
-  const capacity = 1000;
-  if (rooms.size >= capacity) return null;
-  let offset = crypto.randomInt(capacity - rooms.size);
-  for (let i = 0; i < capacity; i++) {
-    const code = String(i).padStart(3, "0");
-    if (!rooms.has(code) && offset-- === 0) return code;
-  }
-  return null;
 }
 
 function makeRoom(code, rawSettings = {}, options = {}) {
@@ -98,7 +81,7 @@ function makeRoom(code, rawSettings = {}, options = {}) {
     roomId: options.roomId || crypto.randomUUID(),
     // Public link generation, unrelated to seat identity. Never reuse an old
     // invitation when a short code is reassigned after a restart.
-    inviteTag: options.inviteTag || crypto.randomBytes(6).toString("hex"),
+    inviteTag: options.inviteTag || crypto.randomUUID().replaceAll("-", "").slice(0, 12),
     settings,
     colors,
     startingSeat,
@@ -482,7 +465,8 @@ function addLog(room, text) {
   room.log = room.log.slice(0, 24);
 }
 
-function publicState(room, viewerSeat = "") {
+function publicState(room, viewerSeat, presence) {
+  if (!["A", "B"].includes(viewerSeat)) throw new Error("Unknown seat.");
   return {
     code: room.code,
     updatedAt: room.updatedAt,
@@ -491,7 +475,7 @@ function publicState(room, viewerSeat = "") {
     ...(room.status === "ended" ? {
       remainingDeck: room.deck.slice().reverse().map(publicCard),
       // Keep the show reproducible on either phone, even if the replay fetch fails.
-      completedSuits: room.actionEvents
+      completedSuits: room.completedSuits ?? room.actionEvents
         .filter(({ result }) => result?.type === "firework" && result.rank === 5)
         .map(({ result }) => result.color)
     } : {}),
@@ -516,7 +500,7 @@ function publicState(room, viewerSeat = "") {
     score: scoreRoom(room),
     maxScore: room.colors.length * 5,
     turnSeat: room.turnSeat,
-    presence: connectedSeatPresence(room.code),
+    presence,
     players: room.players.map((player) => ({
       ...player,
       hand: player.hand.map((card) => {
@@ -534,23 +518,9 @@ function publicState(room, viewerSeat = "") {
   };
 }
 
-function connectedSeatPresence(roomCode) {
-  const roomSubscribers = subscribers.get(roomCode);
-  const presence = { A: false, B: false };
-  if (!roomSubscribers) return presence;
-
-  for (const subscriber of roomSubscribers) {
-    if (subscriber.viewerSeat === "A" || subscriber.viewerSeat === "B") {
-      presence[subscriber.viewerSeat] = true;
-    }
-  }
-  return presence;
-}
-
 function touch(room) {
   room.version += 1;
-  room.updatedAt = Date.now();
-  broadcast(room.code);
+  room.updatedAt = Math.max(room.updatedAt, Date.now());
 }
 
 function getPlayer(room, seat) {
@@ -851,9 +821,6 @@ function handleAction(room, action) {
       inviteTag: room.inviteTag,
       startingSeat: nextSeat(normalizeStartingSeat(room.startingSeat))
     });
-    rooms.set(room.code, fresh);
-    metrics.begin(fresh, room);
-    broadcast(room.code);
     return fresh;
   }
 
@@ -1079,62 +1046,6 @@ function parseLayout(action) {
     throw new Error("Invalid card layout.");
   }
   return layout;
-}
-
-function subscribe(roomCode, viewerSeat, response) {
-  if (!subscribers.has(roomCode)) {
-    subscribers.set(roomCode, new Set());
-  }
-
-  const subscriber = { viewerSeat, response };
-  subscribers.get(roomCode).add(subscriber);
-  if (viewerSeat === "A" || viewerSeat === "B") metrics.connected(rooms.get(roomCode), viewerSeat);
-  broadcast(roomCode);
-  const heartbeat = setInterval(() => {
-    response.write(": heartbeat\n\n");
-  }, 25000);
-  response.on("close", () => {
-    clearInterval(heartbeat);
-    const roomSubscribers = subscribers.get(roomCode);
-    if (!roomSubscribers) return;
-    roomSubscribers.delete(subscriber);
-    if ((viewerSeat === "A" || viewerSeat === "B") && !connectedSeatPresence(roomCode)[viewerSeat]) {
-      metrics.disconnected(rooms.get(roomCode), viewerSeat);
-    }
-    if (roomSubscribers.size === 0) {
-      subscribers.delete(roomCode);
-      return;
-    }
-    broadcast(roomCode);
-  });
-}
-
-function broadcast(roomCode) {
-  const room = rooms.get(roomCode);
-  const roomSubscribers = subscribers.get(roomCode);
-  if (!room || !roomSubscribers) return;
-
-  for (const subscriber of roomSubscribers) {
-    const payload = `event: state\ndata: ${JSON.stringify(publicState(room, subscriber.viewerSeat))}\n\n`;
-    subscriber.response.write(payload);
-  }
-}
-
-function sendJson(response, statusCode, payload) {
-  response.writeHead(statusCode, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store"
-  });
-  response.end(JSON.stringify(payload));
-}
-
-function sendCsv(response, filename, text) {
-  response.writeHead(200, {
-    "content-type": "text/csv; charset=utf-8",
-    "cache-control": "no-store",
-    "content-disposition": `attachment; filename="${filename}"`
-  });
-  response.end(text);
 }
 
 function replayState(room) {
@@ -1437,235 +1348,4 @@ function csvValue(value) {
   return `"${text.replaceAll("\"", "\"\"")}"`;
 }
 
-function readJson(request) {
-  return new Promise((resolve, reject) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 16_384) {
-        reject(new Error("Request body is too large."));
-        request.destroy();
-      }
-    });
-    request.on("end", () => {
-      if (!body) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(body));
-      } catch {
-        reject(new Error("Invalid JSON."));
-      }
-    });
-    request.on("error", reject);
-  });
-}
-
-function serveStatic(request, response) {
-  const url = new URL(request.url, `http://${request.headers.host}`);
-  const discovery = discoveryFile(url.pathname);
-  if (discovery) {
-    response.writeHead(200, { "content-type": discovery[0] + "; charset=utf-8" });
-    response.end(discovery[1]);
-    return;
-  }
-  const invite = /^\/join(?:\/|$)/.test(url.pathname);
-  const requestPath = invite || url.pathname === "/" ? "/index.html" : url.pathname;
-  const filePath = path.normalize(path.join(PUBLIC_DIR, requestPath));
-
-  if (!filePath.startsWith(PUBLIC_DIR)) {
-    response.writeHead(403);
-    response.end("Forbidden");
-    return;
-  }
-
-  fs.readFile(filePath, (error, content) => {
-    if (error) {
-      response.writeHead(404);
-      response.end("Not found");
-      return;
-    }
-
-    const extension = path.extname(filePath);
-    const contentType = {
-      ".html": "text/html; charset=utf-8",
-      ".css": "text/css; charset=utf-8",
-      ".js": "application/javascript; charset=utf-8",
-      ".json": "application/json; charset=utf-8",
-      ".png": "image/png",
-      ".webp": "image/webp",
-      ".woff2": "font/woff2",
-      ".mp3": "audio/mpeg",
-      ".svg": "image/svg+xml",
-      ".webmanifest": "application/manifest+json; charset=utf-8"
-    }[extension] || "application/octet-stream";
-
-    const cacheable = extension === ".webp" || extension === ".png";
-    if (invite) response.setHeader("Referrer-Policy", "no-referrer");
-    response.writeHead(200, {
-      "content-type": contentType,
-      "cache-control": cacheable ? "public, max-age=86400" : "no-store"
-    });
-    response.end(extension === ".html" ? renderPage(content.toString(), url.pathname) : content);
-  });
-}
-
-function isLoopbackRequest(request) {
-  const address = request.socket.remoteAddress || "";
-  return address === "::1" || address === "127.0.0.1" || address === "::ffff:127.0.0.1";
-}
-
-async function router(request, response) {
-  const url = new URL(request.url, `http://${request.headers.host}`);
-
-  if (/^\/(api|events|join|replay)(?:\/|$)/.test(url.pathname)) {
-    response.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
-  }
-  try {
-    if (request.method === "POST" && url.pathname === "/api/rooms") {
-      const body = await readJson(request);
-      const code = createRoomCode();
-      if (code === null) {
-        sendJson(response, 503, { error: "All game codes are in use." });
-        return;
-      }
-      const room = makeRoom(code, body);
-      rooms.set(room.code, room);
-      metrics.begin(room);
-      sendJson(response, 201, { code: room.code });
-      return;
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/rooms") {
-      const code = String(url.searchParams.get("code") || "").toUpperCase();
-      const room = rooms.get(code);
-      if (!room) {
-        sendJson(response, 404, { error: "Room not found." });
-        return;
-      }
-      sendJson(response, 200, { code: room.code, roomId: room.roomId, inviteTag: room.inviteTag, status: room.status });
-      return;
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/replay") {
-      const code = String(url.searchParams.get("code") || "").toUpperCase();
-      const room = rooms.get(code);
-      if (!room) {
-        sendJson(response, 404, { error: "Room not found." });
-        return;
-      }
-      if (room.status !== "ended") {
-        sendJson(response, 400, { error: "Replay is available after the game ends." });
-        return;
-      }
-      sendJson(response, 200, replayState(room));
-      return;
-    }
-
-    if (request.method === "GET" && url.pathname === "/api/replay.csv") {
-      const code = String(url.searchParams.get("code") || "").toUpperCase();
-      const room = rooms.get(code);
-      if (!room) {
-        sendJson(response, 404, { error: "Room not found." });
-        return;
-      }
-      if (room.status !== "ended") {
-        sendJson(response, 400, { error: "Replay is available after the game ends." });
-        return;
-      }
-      metrics.replay(room, true);
-      sendCsv(response, `bar-hanabi-${room.code}-replay.csv`, replayCsv(room));
-      return;
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/replay-view") {
-      const { code, endedAt } = await readJson(request);
-      const room = rooms.get(code);
-      if (room?.status === "ended" && room.endedAt === endedAt) metrics.replay(room);
-      response.writeHead(204).end();
-      return;
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/debug/play-valid") {
-      if (!DEBUG_ACTIONS_ENABLED || !isLoopbackRequest(request)) {
-        sendJson(response, 404, { error: "Not found." });
-        return;
-      }
-      const body = await readJson(request);
-      const code = String(body.code || "").toUpperCase();
-      const room = rooms.get(code);
-      if (!room) {
-        sendJson(response, 404, { error: "Room not found." });
-        return;
-      }
-      const nextRoom = handleDebugPlayValid(room, body);
-      sendJson(response, 200, publicState(nextRoom, normalizeSeat(body.viewerSeat || body.seat)));
-      return;
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/actions") {
-      const body = await readJson(request);
-      const code = String(body.code || "").toUpperCase();
-      const room = rooms.get(code);
-      if (!room) {
-        sendJson(response, 404, { error: "Room not found." });
-        return;
-      }
-      if (body.roomId && body.roomId !== room.roomId) {
-        sendJson(response, 409, { error: "Game expired." });
-        return;
-      }
-      const turn = ["play", "discard", "give-clue", "forfeit"].includes(body.type);
-      let nextRoom;
-      try {
-        nextRoom = handleAction(room, body);
-      } catch (error) {
-        if (turn) metrics.rejected();
-        throw error;
-      }
-      if (turn) metrics.accepted(nextRoom);
-      sendJson(response, 200, publicState(nextRoom, normalizeSeat(body.viewerSeat || body.seat)));
-      return;
-    }
-
-    if (request.method === "GET" && url.pathname === "/events") {
-      const code = String(url.searchParams.get("code") || "").toUpperCase();
-      const room = rooms.get(code);
-      if (!room) {
-        sendJson(response, 404, { error: "Room not found." });
-        return;
-      }
-
-      if (url.searchParams.has("roomId") && url.searchParams.get("roomId") !== room.roomId) {
-        sendJson(response, 409, { error: "Game expired." });
-        return;
-      }
-      response.writeHead(200, {
-        "content-type": "text/event-stream; charset=utf-8",
-        "cache-control": "no-store",
-        connection: "keep-alive"
-      });
-      const viewerSeat = normalizeSeat(url.searchParams.get("seat"));
-      response.write("retry: 2000\n\n");
-      subscribe(code, viewerSeat, response);
-      return;
-    }
-
-    if (request.method === "GET" || request.method === "HEAD") {
-      if (url.pathname === "/" && request.method === "GET") metrics.lobby();
-      serveStatic(request, response);
-      return;
-    }
-
-    sendJson(response, 405, { error: "Method not allowed." });
-  } catch (error) {
-    sendJson(response, 400, { error: error.message || "Bad request." });
-  }
-}
-
-const server = http.createServer(router);
-
-server.listen(PORT, () => {
-  console.log(`Bar Hanabi running at http://localhost:${PORT}`);
-});
+module.exports = { randomInt, makeRoom, handleAction, handleDebugPlayValid, publicState, replayState, replayCsv };

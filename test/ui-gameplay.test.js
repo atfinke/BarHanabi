@@ -151,13 +151,14 @@ function loadClientForUiStateTest(options = {}) {
   };
   const sandbox = {
     Element: function Element() {},
+    crypto: globalThis.crypto,
     fetch: options.fetch,
     navigator: options.navigator || {},
     URL,
     document,
     window: {
       addEventListener() {},
-      location: { hash: "", pathname: "/", search: options.search || "", origin: "https://hanabi.example", href: "https://hanabi.example/?user=private" },
+      location: { hostname: options.hostname || "localhost", hash: "", pathname: "/", search: options.search || "", origin: "https://hanabi.example", href: "https://hanabi.example/?user=private" },
       history: { replaceState() {} },
       requestAnimationFrame(callback) {
         callback(0);
@@ -601,7 +602,9 @@ test("creator starts as A and joiners default to B", () => {
   assert.ok(script.includes('enterRoom(initialRoom, { defaultSeat: "B" });'));
 });
 
-test("only debug=true enables seat changes from Settings, double tap or keyboard", () => {
+test("only local debug=true enables seat changes from Settings, double tap or keyboard", () => {
+  const publicClient = loadClientForUiStateTest({ search: "?debug=true", hostname: "hanabi.andrewfinke.com" });
+  assert.equal(publicClient.document.querySelector("#switchSeatButton").hidden, true);
   for (const search of ["", "?debug=false", "?debug", "?debug=true"]) {
     const enabled = search === "?debug=true";
     for (const route of ["settings", "double tap", "keyboard"]) {
@@ -1057,7 +1060,7 @@ test("card interactions move with one pointer and support the optional rotation 
     /rememberLocalLayout\(card\.id, next\);/,
     /sendMove\(false\);/,
     /sendMove\(true\);/,
-    /type: "move-card"/,
+    /sendLayouts\(\[\{ cardId: card.id/,
     /const rotation = Number\.isFinite\(Number\(next\.rotation\)\) \? Number\(next\.rotation\) : autoRotationForX\(clampedX\)/,
     /rotation: clamp\(rotation, -145, 145\)/
   ]) {
@@ -1079,6 +1082,8 @@ test("card interactions move with one pointer and support the optional rotation 
 
 test("a second touch cancels a drag without rotating the card, even off-turn", () => {
   const { state, renderHand, selfHand, manualRotationToggle } = loadClientForUiStateTest();
+  state.isOnline = true;
+  state.events = { readyState: 1, send() {} };
   const original = { x: 50, y: 50, rotation: -8 };
   const card = { id: "turn", layout: original };
   const player = { seat: "A", hand: [card] };
@@ -1123,7 +1128,7 @@ test("manual rotation mode does not disable auto rotation or off-turn arrangemen
   assert.doesNotMatch(script, /animateSelfControlsHeightChange|selfControlsHeightTimer|MANUAL_ROTATION_LAYOUT_MS/);
   assert.match(script, /function animateOwnCardsToAutoRotation\(\)/);
   assert.match(script, /rotation: autoRotationForX\(layout\.x\)/);
-  assert.match(script, /function canArrangeOwnCards\(\) \{[\s\S]*return state\.room && state\.room\.status !== "ended";/);
+  assert.match(script, /function canArrangeOwnCards\(\) \{[\s\S]*return state\.room && state\.room\.status !== "ended" && state\.isOnline;/);
   assert.match(script, /if \(!canArrangeOwnCards\(\)\) \{/);
   assert.match(script, /const canShow = manualRotationEnabled\(\) && canArrangeOwnCards\(\);/);
   assert.match(script, /const layout = targets\.length > 0[\s\S]*\? normalizeLayout\(state\.localLayouts\[targets\[0\]\.card\.id\] \|\| targets\[0\]\.card\.layout\)[\s\S]*: normalizeLayout\(\{ x: 50, y: 54, rotation: 0 \}\);/);
@@ -1133,6 +1138,7 @@ test("manual rotation mode does not disable auto rotation or off-turn arrangemen
 
 test("a local choice stays above a clued neighbor and replay shows both as clues only", () => {
   const client = loadClientForUiStateTest();
+  client.state.isOnline = true;
   const hand = ["first", "second"].map((id) => ({ id, color: "red", rank: 1 }));
   const player = { seat: "A", hand };
   const cardIds = hand.map((card) => card.id);
@@ -1182,7 +1188,7 @@ test("the first drag respects the deal angle, then eases into automatic rotation
   assert.equal(move(5).rotation, -8);
 });
 
-test("manual rotation toggle off animates own cards back to auto rotation", () => {
+test("manual rotation toggle off animates own cards back to auto rotation", async () => {
   const client = loadClientForUiStateTest();
   const manualCard = { id: "manual-card", layout: { x: 20, y: 50, rotation: 90 } };
   const autoCard = { id: "auto-card", layout: { x: 70, y: 50, rotation: client.autoRotationForX(70) } };
@@ -1205,7 +1211,11 @@ test("manual rotation toggle off animates own cards back to auto rotation", () =
   client.selfHand.querySelectorAll = () => [manualElement, autoElement];
   client.manualRotationToggle.checked = false;
 
+  const sent = [];
+  client.state.events = { readyState: 1, send(data) { sent.push(JSON.parse(data)); } };
+  client.state.isOnline = true;
   client.handleManualRotationToggle();
+  await Promise.resolve();
 
   const expectedManualRotation = client.autoRotationForX(manualCard.layout.x);
   assert.equal(manualCard.layout.rotation, expectedManualRotation);
@@ -1225,8 +1235,9 @@ test("manual rotation toggle off animates own cards back to auto rotation", () =
 
   assert.equal(autoCard.layout.rotation, client.autoRotationForX(autoCard.layout.x));
   assert.equal(autoElement.classList.contains("layout-animating"), false);
-  assert.equal(client.scheduledActions.length, 1);
-  assert.equal(client.animationTimers.length, 2);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, "layout-checkpoint");
+  assert.deepEqual(sent[0].moves, [{ cardId: manualCard.id, ...manualCard.layout }]);
 });
 
 test("client displays official endgame state and blocks ended gameplay", () => {
@@ -1270,9 +1281,9 @@ test("ended game UI exposes compact replay controls", () => {
   assert.match(script, /function toggleReplayHandView\(seat\)/);
   assert.match(script, /replayCsvButton\.addEventListener\("click", \(\) => downloadReplayCsv\(\)\);/);
   assert.match(script, /const requestedCode = state\.room\.code;/);
-  assert.match(script, /fetch\(`\/api\/replay\?code=\$\{encodeURIComponent\(requestedCode\)\}`\)/);
+  assert.ok(script.includes('fetch("/api/replay?" + roomQuery())'));
   assert.match(script, /if \(state\.room\?\.code !== requestedCode\) return;/);
-  assert.match(script, /\/api\/replay\.csv\?code=\$\{encodeURIComponent\(state\.room\.code\)\}/);
+  assert.ok(script.includes('"/api/replay.csv?" + roomQuery()'));
   assert.match(script, /function replayTimelineEvents\(\)/);
   assert.match(script, /data\.layoutEvents/);
   assert.match(script, /\[\.\.\.timelines\.actions, \.\.\.layouts\]\.sort\(\(a, b\) => a\.seq - b\.seq\)/);
@@ -1596,18 +1607,6 @@ test("replay timeline shows start plus moves, filtering layouts and end-game", (
   }
 });
 
-test("local layout changes debounce into one seat-level checkpoint", () => {
-  const script = read("public/app.js");
-
-  assert.match(script, /function scheduleLayoutCheckpoint\(\)/);
-  assert.match(script, /type: "layout-checkpoint"/);
-  assert.doesNotMatch(script, /replayCheckpoint: true/);
-  assert.doesNotMatch(script, /replayCheckpointTimer/);
-  // every mutator path pokes the scheduler
-  const senders = script.match(/scheduleLayoutCheckpoint\(\);/g) || [];
-  assert.ok(senders.length >= 3, "drag, rotation and auto-rotation paths all schedule the checkpoint");
-});
-
 test("rainbow cards are included as a sixth suit", () => {
   const server = read("server.js");
   const script = read("public/app.js");
@@ -1616,28 +1615,21 @@ test("rainbow cards are included as a sixth suit", () => {
   assert.match(script, /id: "rainbow", label: "Rainbow"/);
 });
 
-test("a slow discard reply cannot undo the partner's next turn", async () => {
+test("disconnected discard cannot become a queued or successful move", async () => {
+  const client = loadClientForUiStateTest();
   const room = {
-    code: "TEST", status: "playing", version: 1, turnSeat: "A",
+    code: "047", status: "playing", version: 1, turnSeat: "A",
     players: [{ seat: "A", hand: [{ id: "a1" }] }, { seat: "B", hand: [{ id: "b1" }] }]
   };
-  const reply = { ...room, version: 2, turnSeat: "B" };
-  const client = loadClientForUiStateTest({
-    fetch: async () => ({ ok: true, json: async () => reply })
-  });
   client.state.room = room;
-  client.state.isOnline = true;
+  client.state.isOnline = false;
   client.state.selectedCards.A = ["a1"];
   client.selfDiscardButton.dispatchEvent("click");
-  assert.equal(client.state.pendingAction, true);
-
-  // The event stream can deliver both turns before the first HTTP reply resolves.
-  const latest = { ...room, version: 3, turnSeat: "A" };
-  client.state.room = latest;
-  await new Promise((resolve) => setImmediate(resolve));
-
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(client.state.pendingAction, false);
-  assert.equal(client.state.room, latest);
+  assert.equal(client.state.commands.size, 0);
+  assert.equal(client.state.room, room);
+  assert.equal(client.state.room.players[0].hand[0].id, "a1");
 });
 
 test("restarting before the first move cancels the other phone's pending confirmation", () => {
