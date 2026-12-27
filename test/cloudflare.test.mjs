@@ -33,6 +33,7 @@ test("real Worker serves safe metadata, claims seats once and never exposes face
   const { code, roomId, query, cookie } = room;
   const invite = await fetch(origin + "/join/" + code + "/" + room.inviteTag);
   assert.match(invite.headers.get("x-robots-tag"), /noindex/);
+  assert.equal(invite.headers.get("x-frame-options"), "SAMEORIGIN");
   const html = await invite.text();
   assert.match(html, /invite-preview.png/);
   assert.ok(!html.includes(roomId) && !html.includes(room.inviteTag));
