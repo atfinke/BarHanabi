@@ -2114,6 +2114,10 @@ function cardBackAssetPath() {
   return "assets/cards/back.webp";
 }
 
+gameView.addEventListener("contextmenu", (event) => {
+  if (event.target.closest(".player-area, .table-state, .rotation-wheel")) event.preventDefault();
+});
+
 // A second contact cancels the drag. Neither finger of a pinch should
 // change the fan angle or move a neighboring card.
 selfHand.addEventListener("pointerdown", (event) => {
@@ -2169,6 +2173,7 @@ function bindCardPointer(element, surface, player, card, options) {
     element.addEventListener("pointermove", onPointerMove);
     element.addEventListener("pointerup", onPointerUp);
     element.addEventListener("pointercancel", onPointerCancel);
+    element.addEventListener("lostpointercapture", onPointerCancel);
   });
 
   function startCardGesture(event) {
@@ -2231,6 +2236,7 @@ function bindCardPointer(element, surface, player, card, options) {
     element.removeEventListener("pointermove", onPointerMove);
     element.removeEventListener("pointerup", onPointerUp);
     element.removeEventListener("pointercancel", onPointerCancel);
+    element.removeEventListener("lostpointercapture", onPointerCancel);
     releaseCardPointer(element, gesture.pointerId);
     state.activeDrag = null;
 
@@ -2383,7 +2389,7 @@ function handleRotationWheelPointerDown(event) {
     latestTargets: []
   };
   gesture.latestTargets = gesture.targets.map(({ card, layout }) => ({ card, layout }));
-  state.activeDrag = { seat: state.mySeat, cardId: "rotation-wheel" };
+  state.activeDrag = { seat: state.mySeat, cardId: "rotation-wheel", cancel: () => finishRotation(false) };
   rotationWheel.classList.add("is-rotating");
 
   function sendRotation(force) {
@@ -2428,6 +2434,7 @@ function handleRotationWheelPointerDown(event) {
     rotationWheel.removeEventListener("pointermove", onPointerMove);
     rotationWheel.removeEventListener("pointerup", onPointerUp);
     rotationWheel.removeEventListener("pointercancel", onPointerCancel);
+    rotationWheel.removeEventListener("lostpointercapture", onPointerCancel);
     releaseCardPointer(rotationWheel, gesture.pointerId);
     rotationWheel.classList.remove("is-rotating");
     state.activeDrag = null;
@@ -2472,6 +2479,7 @@ function handleRotationWheelPointerDown(event) {
   rotationWheel.addEventListener("pointermove", onPointerMove);
   rotationWheel.addEventListener("pointerup", onPointerUp);
   rotationWheel.addEventListener("pointercancel", onPointerCancel);
+  rotationWheel.addEventListener("lostpointercapture", onPointerCancel);
 }
 
 function manualRotationEnabled() {
@@ -2848,6 +2856,7 @@ function cancelLiveFlight() {
 window.addEventListener("resize", settleTableMotion);
 window.addEventListener("pagehide", settleTableMotion);
 function settleTableMotion() {
+  state.activeDrag?.cancel?.();
   cancelDiscardShifts();
   if (!state.room || (!liveActionAnimationActive() && !state.replay.actionAnimation)) return;
   cancelReplayActionAnimation();

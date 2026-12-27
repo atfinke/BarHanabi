@@ -1753,6 +1753,20 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   .game[data-replay="open"] .turn-title { font-size: .73rem; }
   .result-stats { font-size: .77rem; }
 }
+/* Keep Safari's loupe and image callouts off playing pieces and sheets.
+   The lobby input and ordinary page text retain native editing and selection. */
+:is(.game, .app-shell [role="dialog"], .app-shell dialog, .action-card-overlay, .draw-card-overlay),
+:is(.game, .app-shell [role="dialog"], .app-shell dialog, .action-card-overlay, .draw-card-overlay) :not(input, textarea, a, [contenteditable]) {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.app-shell :is(textarea, a, [contenteditable="true"], input[type="text"]) {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
 @media (min-width: 541px) {
   .setup-title .festival { mask-image: radial-gradient(ellipse closest-side, black 75%, transparent 135%); }
 }
