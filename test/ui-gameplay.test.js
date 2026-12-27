@@ -216,7 +216,7 @@ function loadClientForUiStateTest(options = {}) {
   };
 
   vm.runInNewContext(
-    `${read("public/app.js")}\nglobalThis.__client = { state, document, closeSettingsPopover, showClueChooser, applyRoomState, tableDisplayRoom, updateActionButtons, updateRoomCodeLabel, roomCodeLabel, setConnection, renderTurnLabel, turnStatus, selfPlayButton, selfDiscardButton, selfHand, opponentHand, hintSetting, bombSetting, rainbowSetting, autoClueToggle, manualRotationToggle, replayLayoutStepsToggle, readSetupSettings, handleManualRotationToggle, renderHand, autoRotationForX, normalizeDragLayout, replayTimelineEvents, replayActionTransitionPlan, setReplayIndex, finishReplayActionFlight, actionFlightFrames, setRotationWheelVisible, rotationWheel, clueLabel, renderKnowledgeGrid, updateKnowledgeDots, placeActionCardOverlay, moveReplayReverseActionOverlay, setReplayLayoutCheckpointsVisible, discardBucketForCard, renderDiscard, neededDiscardPile, spentDiscardPile, scheduledActions, animationTimers };`,
+    `${read("public/app.js")}\nglobalThis.__client = { state, document, shareRoomLink, closeSettingsPopover, showClueChooser, applyRoomState, tableDisplayRoom, updateActionButtons, updateRoomCodeLabel, roomCodeLabel, setConnection, renderTurnLabel, turnStatus, selfPlayButton, selfDiscardButton, selfHand, opponentHand, hintSetting, bombSetting, rainbowSetting, autoClueToggle, manualRotationToggle, replayLayoutStepsToggle, readSetupSettings, handleManualRotationToggle, renderHand, autoRotationForX, normalizeDragLayout, replayTimelineEvents, replayActionTransitionPlan, setReplayIndex, finishReplayActionFlight, actionFlightFrames, setRotationWheelVisible, rotationWheel, clueLabel, renderKnowledgeGrid, updateKnowledgeDots, placeActionCardOverlay, moveReplayReverseActionOverlay, setReplayLayoutCheckpointsVisible, discardBucketForCard, renderDiscard, neededDiscardPile, spentDiscardPile, scheduledActions, animationTimers };`,
     sandbox
   );
   return { ...sandbox.__client, storage };
@@ -490,14 +490,41 @@ test("settings can open again when rotation interrupts the closing transition", 
   assert.equal(client.document.querySelector("#gameView").inert, false);
 });
 
-test("room code copies a public invitation with its original generation", async () => {
-  const copies = [];
-  const client = loadClientForUiStateTest({ navigator: { clipboard: { writeText: async text => copies.push(text) } } });
-  Object.assign(client.state, { currentCode: "047", inviteTag: "1200cafeba10", roomId: "private" });
+test("both room controls share directly, ignore repeated taps and cancellation, and copy on fallback", async () => {
+  const links = [], copies = [];
+  let cancel;
+  const browser = {
+    share({ url }) {
+      links.push(url);
+      return new Promise((resolve, reject) => { cancel = reject; });
+    },
+    clipboard: { writeText: async (text) => copies.push(text) }
+  };
+  const client = loadClientForUiStateTest({ navigator: browser });
+  Object.assign(client.state, {
+    room: { status: "playing" }, currentCode: "047", inviteTag: "1200cafeba10",
+    roomId: "private", mySeat: "A", isOnline: true
+  });
+  const settingsLink = client.document.querySelector("#settingsRoomLink");
   client.roomCodeLabel.dispatchEvent("click");
+  settingsLink.dispatchEvent("click");
+  assert.deepEqual(links, ["https://hanabi.example/join/047/1200cafeba10"]);
+  cancel({ name: "AbortError" });
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(copies, ["https://hanabi.example/join/047/1200cafeba10"]);
+  assert.deepEqual(copies, []);
+  settingsLink.dispatchEvent("click");
+  assert.deepEqual(links, [links[0], links[0]]);
+  cancel({ name: "AbortError" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(copies, []);
+  delete browser.share;
+  await client.shareRoomLink();
+  assert.deepEqual(copies, [links[0]]);
   assert.equal(client.document.querySelector("#toast").textContent, "Link copied");
+  client.state.room.status = "ended";
+  settingsLink.dispatchEvent("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(copies, links);
 });
 
 test("room shows a code while waiting and distinguishes partner absence from a local outage", () => {

@@ -1523,7 +1523,6 @@ dialog::backdrop, :is(.deck-reveal, .clue-chooser, .settings-popover)::before {
   font-size: .86rem;
 }
 #settingsRoomLink { letter-spacing: .11em; }
-#settingsRoomLink .icon { color: #adbbd9; transform: rotate(-42deg); }
 #switchSeatButton { color: #c4d0ed; }
 #switchSeatButton .icon { width: 17px; }
 #roomPresence { color: var(--gold); font-size: .74rem; gap: 5px; text-align: center; }
@@ -1907,6 +1906,13 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
 .invite-back, .setup.invited .setup-actions > :not(#inviteButton, .invite-back) { display: none; }
 .setup.invited .invite-back { display: grid; place-items: center; min-height: 44px; color: var(--muted); text-decoration: none; }
 #inviteNotice { text-align: center; color: var(--gold); }
+.room-code-button[data-presence="code"]::before, #settingsRoomLink::before {
+  content: "";
+  width: 16px;
+  height: 20px;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 24' fill='none' stroke='%23ffcb81' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 11H2v11h16V11h-4M10 15V2M5.5 6.5 10 2l4.5 4.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .deck-reveal-panel, .clue-chooser-panel, .settings-popover-panel, .is-open > :first-child,
@@ -1947,6 +1953,7 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   .turn-title { font-size: 1rem; }
   .game[data-replay="open"] .turn-title::before { font-size: .74rem; }
   .final-link { font-size: .76rem; }
+  .room-code-button[data-presence="code"] { letter-spacing: .04em; font-size: .9rem; }
   .hand-flip-button { margin-top: 8px; }
   .pile-label { min-width: 0; font-size: .55rem; }
 }

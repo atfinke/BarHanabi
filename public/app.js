@@ -119,6 +119,7 @@ const clueActionLabel = document.querySelector("#clueActionLabel");
 const selfControls = document.querySelector(".self-controls");
 const rotationWheel = document.querySelector("#rotationWheel");
 const rotationReading = document.querySelector("#rotationReading");
+const settingsRoomLink = document.querySelector("#settingsRoomLink");
 const settingsCode = document.querySelector("#settingsCode");
 const roomPresence = document.querySelector("#roomPresence");
 const seatName = document.querySelector("#seatName");
@@ -218,14 +219,14 @@ joinForm.addEventListener("submit", async (event) => {
 
 turnStatus.addEventListener("click", handleTurnStatusTap);
 turnStatus.addEventListener("keydown", handleTurnStatusKeyDown);
-roomCodeLabel.addEventListener("click", () => copyRoomLink());
+roomCodeLabel.addEventListener("click", shareRoomLink);
 deckTile.addEventListener("click", () => openDeckReveal());
 selfPlayButton.addEventListener("click", () => actionSelected(state.mySeat, "play"));
 selfDiscardButton.addEventListener("click", () => actionSelected(state.mySeat, "discard"));
 clueButton.addEventListener("click", () => giveClue());
 rotationWheel.addEventListener("pointerdown", handleRotationWheelPointerDown);
 rotationWheel.addEventListener("keydown", handleRotationKey);
-document.querySelector("#settingsRoomLink").addEventListener("click", copyRoomLink);
+settingsRoomLink.addEventListener("click", shareRoomLink);
 document.querySelector("#switchSeatButton").addEventListener("click", () => {
   closeSettingsPopover();
   confirmSeatSwitch();
@@ -550,7 +551,11 @@ function updateRoomCodeLabel(code) {
   const normalizedCode = String(code || state.currentCode || state.room?.code || "").trim().toUpperCase();
   if (state.isOnline && otherPlayerConnected()) state.partnerSeen = true;
   const status = roomCodeStatus(normalizedCode);
+  const target = state.room?.status === "ended" ? "replay" : "game";
+  const action = globalThis.navigator?.share ? `Share ${target}` : `Copy ${target} link`;
   settingsCode.textContent = normalizedCode;
+  settingsRoomLink.setAttribute("aria-label", `${action} ${normalizedCode}`);
+  settingsRoomLink.title = action;
   seatName.textContent = `Seat ${state.mySeat}`;
   roomPresence.dataset.presence = status.presence;
   if (roomPresence.textContent !== status.detail) roomPresence.textContent = status.detail;
@@ -558,9 +563,9 @@ function updateRoomCodeLabel(code) {
   if (status.presence === "reconnecting") return;
   if (roomCodeLabel.textContent !== status.label) roomCodeLabel.textContent = status.label;
   roomCodeLabel.dataset.presence = status.presence;
-  roomCodeLabel.setAttribute("aria-label", `Copy room link for ${normalizedCode}`);
+  roomCodeLabel.setAttribute("aria-label", `${action} ${normalizedCode}`);
   roomCodeLabel.setAttribute("aria-description", status.detail);
-  roomCodeLabel.title = `${status.detail} · Copy room link`;
+  roomCodeLabel.title = `${status.detail} · ${action}`;
 }
 
 function roomCodeStatus(code) {
@@ -1016,6 +1021,28 @@ async function action(payload, options = {}) {
       showToast(error.message);
     }
     return null;
+  }
+}
+
+let sharingInvite = false;
+async function shareRoomLink() {
+  const code = state.currentCode;
+  if (sharingInvite || !code || !state.room) return;
+  if (!state.isOnline) return showToast("Reconnecting…");
+  sharingInvite = true;
+  try {
+    // Call share synchronously while the tap still carries user activation.
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Bar Hanabi", url: roomShareUrl(code) });
+        return;
+      } catch (error) {
+        if (error.name === "AbortError" || state.currentCode !== code) return;
+      }
+    }
+    await copyRoomLink();
+  } finally {
+    sharingInvite = false;
   }
 }
 
