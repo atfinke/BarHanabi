@@ -2,7 +2,7 @@ name: Hanabi
 on:
   pull_request:
   push:
-    branches: [main, migration/cloudflare-hanabi]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -40,18 +40,16 @@ jobs:
     needs: verify
     if: >-
       github.repository == 'atfinke/BarHanabi' && github.event_name != 'pull_request' &&
-      ((github.ref == 'refs/heads/main' && vars.HANABI_LIVE_ENABLED == 'true') ||
-       (github.ref == 'refs/heads/migration/cloudflare-hanabi' && vars.HANABI_PREVIEW_ENABLED == 'true'))
+      github.ref == 'refs/heads/main' && vars.HANABI_LIVE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: ${{ github.ref == 'refs/heads/main' && 'hanabi-production' || 'hanabi-preview' }}
+    environment: hanabi-production
     concurrency:
-      group: hanabi-publish-${{ github.ref }}
+      group: hanabi-production
       cancel-in-progress: false
     env:
       HANABI_D1_ID: ${{ vars.HANABI_D1_ID }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      MODE: ${{ github.ref == 'refs/heads/main' && 'live' || 'preview' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,7 +62,7 @@ jobs:
       - name: Validate target and build
         run: |
           test -n "$HANABI_D1_ID" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
-          npm run build -- --mode "$MODE"
+          npm run build -- --mode live
           npx --no-install cf deploy --prebuilt --dry-run
       - name: Apply additive schema and release the validated build
         env:
@@ -72,8 +70,6 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
-          expected=hanabi-reports-preview
-          if [ "$MODE" = live ]; then expected=hanabi-reports; fi
-          npx --no-install cf d1 get "$HANABI_D1_ID" | jq -e --arg name "$expected" '(.result // .).name == $name'
+          npx --no-install cf d1 get "$HANABI_D1_ID" | jq -e '(.result // .).name == "hanabi-reports"'
           npx --no-install cf d1 query "$HANABI_D1_ID" --sql="$(cat migrations/0001_reports.sql)" --quiet
           npx --no-install cf deploy --prebuilt

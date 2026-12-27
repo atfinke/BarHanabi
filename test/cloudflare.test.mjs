@@ -40,6 +40,8 @@ test("real Worker serves safe metadata, claims seats once and never exposes face
   assert.equal((await fetch(origin + room.claim, { method: "POST", headers: { origin: "https://other.example" } })).status, 403);
   const info = await (await fetch(origin + "/api/rooms" + query, { headers: { cookie: cookie.A } })).json();
   assert.equal(info.seat, "A");
+  const partner = await (await fetch(origin + "/api/rooms" + query, { headers: { cookie: cookie.B } })).json();
+  assert.equal(partner.seat, "B");
   const a = await connect(origin, room, "A", "&seat=B");
   assert.equal(a.room.presence.B, false);
   assert.ok(!JSON.stringify(a.room).includes("playerId"));
