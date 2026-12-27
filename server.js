@@ -3,6 +3,8 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
+const { renderPage, discoveryFile } = require("./site");
+
 const PORT = process.env.PORT || 3000;
 const DEBUG_ACTIONS_ENABLED = process.env.BAR_HANABI_DEBUG_ACTIONS === "1";
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -1456,6 +1458,12 @@ function readJson(request) {
 
 function serveStatic(request, response) {
   const url = new URL(request.url, `http://${request.headers.host}`);
+  const discovery = discoveryFile(url.pathname);
+  if (discovery) {
+    response.writeHead(200, { "content-type": discovery[0] + "; charset=utf-8" });
+    response.end(discovery[1]);
+    return;
+  }
   const invite = /^\/join(?:\/|$)/.test(url.pathname);
   const requestPath = invite || url.pathname === "/" ? "/index.html" : url.pathname;
   const filePath = path.normalize(path.join(PUBLIC_DIR, requestPath));
@@ -1492,7 +1500,7 @@ function serveStatic(request, response) {
       "content-type": contentType,
       "cache-control": extension === ".webp" ? "public, max-age=86400" : "no-store"
     });
-    response.end(content);
+    response.end(extension === ".html" ? renderPage(content.toString(), url.pathname) : content);
   });
 }
 
@@ -1504,6 +1512,9 @@ function isLoopbackRequest(request) {
 async function router(request, response) {
   const url = new URL(request.url, `http://${request.headers.host}`);
 
+  if (/^\/(api|events|join|replay)(?:\/|$)/.test(url.pathname)) {
+    response.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+  }
   try {
     if (request.method === "POST" && url.pathname === "/api/rooms") {
       const body = await readJson(request);
@@ -1616,7 +1627,7 @@ async function router(request, response) {
       return;
     }
 
-    if (request.method === "GET") {
+    if (request.method === "GET" || request.method === "HEAD") {
       serveStatic(request, response);
       return;
     }

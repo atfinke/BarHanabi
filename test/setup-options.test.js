@@ -206,11 +206,16 @@ test("invite pages leave the room untouched and reject actions for an expired ro
   const { code } = await createRoom(base);
   const info = await (await fetch(base + "/api/rooms?code=" + code)).json();
   const path = "/join/" + code + "/" + info.inviteTag;
+  const home = await (await fetch(base)).text();
   const invite = await fetch(base + path);
   const html = await invite.text();
   assert.equal(invite.status, 200);
+  assert.match(invite.headers.get("x-robots-tag"), /noindex/);
   assert.ok(!html.includes(info.roomId) && !html.includes(info.inviteTag));
   assert.equal(html, await (await fetch(base + "/join/000/invalid")).text());
+  const graph = JSON.parse(home.match(/type="application\/ld\+json">([^<]+)</)[1]);
+  assert.equal(graph.url, "https://cards.example/");
+  assert.equal(graph.numberOfPlayers.value, 2);
   const stale = await fetch(base + "/events?seat=B&roomId=previous&code=" + code);
   assert.equal(stale.status, 409);
   const { response } = await postAction(base, { code, roomId: "previous", type: "forfeit", seat: "A" });
