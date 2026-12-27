@@ -22,6 +22,7 @@ const COLORS = [
 
 const rooms = new Map();
 const subscribers = new Map();
+const metrics = require("./analytics").startMetrics(rooms, PORT);
 
 function buildDeck(colors) {
   const cards = [];
@@ -851,6 +852,7 @@ function handleAction(room, action) {
       startingSeat: nextSeat(normalizeStartingSeat(room.startingSeat))
     });
     rooms.set(room.code, fresh);
+    metrics.begin(fresh, room);
     broadcast(room.code);
     return fresh;
   }
@@ -1086,6 +1088,7 @@ function subscribe(roomCode, viewerSeat, response) {
 
   const subscriber = { viewerSeat, response };
   subscribers.get(roomCode).add(subscriber);
+  if (viewerSeat === "A" || viewerSeat === "B") metrics.connected(rooms.get(roomCode), viewerSeat);
   broadcast(roomCode);
   const heartbeat = setInterval(() => {
     response.write(": heartbeat\n\n");
@@ -1095,6 +1098,9 @@ function subscribe(roomCode, viewerSeat, response) {
     const roomSubscribers = subscribers.get(roomCode);
     if (!roomSubscribers) return;
     roomSubscribers.delete(subscriber);
+    if ((viewerSeat === "A" || viewerSeat === "B") && !connectedSeatPresence(roomCode)[viewerSeat]) {
+      metrics.disconnected(rooms.get(roomCode), viewerSeat);
+    }
     if (roomSubscribers.size === 0) {
       subscribers.delete(roomCode);
       return;
@@ -1526,6 +1532,7 @@ async function router(request, response) {
       }
       const room = makeRoom(code, body);
       rooms.set(room.code, room);
+      metrics.begin(room);
       sendJson(response, 201, { code: room.code });
       return;
     }
@@ -1567,7 +1574,16 @@ async function router(request, response) {
         sendJson(response, 400, { error: "Replay is available after the game ends." });
         return;
       }
+      metrics.replay(room, true);
       sendCsv(response, `bar-hanabi-${room.code}-replay.csv`, replayCsv(room));
+      return;
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/replay-view") {
+      const { code, endedAt } = await readJson(request);
+      const room = rooms.get(code);
+      if (room?.status === "ended" && room.endedAt === endedAt) metrics.replay(room);
+      response.writeHead(204).end();
       return;
     }
 
@@ -1600,7 +1616,15 @@ async function router(request, response) {
         sendJson(response, 409, { error: "Game expired." });
         return;
       }
-      const nextRoom = handleAction(room, body);
+      const turn = ["play", "discard", "give-clue", "forfeit"].includes(body.type);
+      let nextRoom;
+      try {
+        nextRoom = handleAction(room, body);
+      } catch (error) {
+        if (turn) metrics.rejected();
+        throw error;
+      }
+      if (turn) metrics.accepted(nextRoom);
       sendJson(response, 200, publicState(nextRoom, normalizeSeat(body.viewerSeat || body.seat)));
       return;
     }
@@ -1629,6 +1653,7 @@ async function router(request, response) {
     }
 
     if (request.method === "GET" || request.method === "HEAD") {
+      if (url.pathname === "/" && request.method === "GET") metrics.lobby();
       serveStatic(request, response);
       return;
     }

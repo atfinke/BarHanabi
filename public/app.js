@@ -313,6 +313,14 @@ discardSheet.addEventListener("click", (event) => {
 finalLink.addEventListener("click", showResult);
 document.querySelector("#viewReplay").addEventListener("click", () => {
   if (state.replay.failed && !state.replay.loading) fetchReplay({ openAtLatest: true });
+  // The results sheet reads the replay automatically. Only count a deliberate view.
+  if (state.replay.data && !state.replay.reported) {
+    state.replay.reported = true;
+    fetch("/api/replay-view", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: state.room.code, endedAt: state.replay.data.endedAt })
+    }).catch(() => {});
+  }
 });
 document.querySelector("#playAgain").addEventListener("click", restartRoom);
 resetButton.addEventListener("click", restartRoom);
