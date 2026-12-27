@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import engine from "../server.js";
 import analytics from "../analytics.js";
 import { authenticatedSeat, failure, json, local, privateHeaders, seatCookie } from "./http.mjs";
+import { pack, unpack } from "./checkpoints.mjs";
 import { project, flush } from "./reporting.mjs";
 
 const DAY = 86400000;
@@ -16,7 +17,7 @@ function send(socket, packet) {
 }
 
 function counters(state, reset = false) {
-  const stats = analytics.createMetrics(new Map(), () => {});
+  const stats = analytics.createMetrics(new Map());
   if (state) stats.restore(state.room, state.metrics, !reset);
   return stats;
 }
@@ -128,7 +129,7 @@ export class HanabiRoom extends DurableObject {
         if (event.result?.type === "firework" && event.result.rank === 5) {
           (room.completedSuits ??= []).push(event.result.color);
         }
-        this.sql.exec("INSERT INTO history VALUES(?,?,?)", deal, event.seq, JSON.stringify(event));
+        this.sql.exec("INSERT INTO history VALUES(?,?,?)", deal, event.seq, pack(event));
       }
       room.actionEvents = [];
       room.layoutEvents = [];
@@ -205,8 +206,10 @@ export class HanabiRoom extends DurableObject {
     }
     if (view) return new Response(null, { status: 204, headers: privateHeaders });
     const full = { ...room, actionEvents: [], layoutEvents: [] };
+    let previous;
     for (const row of this.sql.exec("SELECT event FROM history WHERE deal=? ORDER BY seq", metrics.game.id)) {
-      const event = JSON.parse(row.event);
+      const event = unpack(row.event, previous);
+      previous = event;
       (event.type === "layout" ? full.layoutEvents : full.actionEvents).push(event);
     }
     if (!csv) return json(engine.replayState(full));
@@ -286,6 +289,17 @@ export class HanabiRoom extends DurableObject {
   }
 
   webSocketMessage(socket, message) {
+    try {
+      this.receive(socket, message);
+    } catch {
+      // An unexpected storage failure has no known outcome on the client.
+      // Reopen from durable state and retry with the original command ID.
+      console.error({ event: "command_unavailable" });
+      if (isOpen(socket)) socket.close(1011, "Reconnect");
+    }
+  }
+
+  receive(socket, message) {
     if (typeof message !== "string" || message.length > 4096) return socket.close(1009, "Message too large");
     let packet;
     try { packet = JSON.parse(message); } catch { return socket.close(1007, "Invalid message"); }

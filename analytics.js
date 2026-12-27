@@ -70,7 +70,7 @@ function createMetrics(rooms, record, now = Date.now) {
     for (const event of events.slice(-2)) {
       if (event.seq <= game.seq) continue;
       game.seq = event.seq;
-      record(gameRecord(room, game, event));
+      record?.(gameRecord(room, game, event));
       if (event.type === "end-game") {
         game.finished = true;
         counts.outcomes[room.endReason]++;

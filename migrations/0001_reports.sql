@@ -26,7 +26,7 @@ WITH facts AS (
 SELECT *, 1.0*filled/nullif(rooms,0) fill_rate, 1.0*started/nullif(deals,0) start_rate,
   1.0*misses/nullif(plays+misses,0) misplay_rate, 1.0*replayed/nullif(endings,0) replay_rate,
   1.0*rematches/nullif(endings,0) rematch_rate
-FROM facts LEFT JOIN lobby USING (day);
+FROM facts FULL OUTER JOIN lobby USING (day);
 CREATE VIEW IF NOT EXISTS distributions AS
  SELECT date(created/1000,'unixepoch') AS day, j.fullkey AS metric, sum(j.atom) AS observations
  FROM deals, json_tree(deals.counts) AS j WHERE j.type='integer'

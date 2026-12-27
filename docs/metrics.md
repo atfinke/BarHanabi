@@ -1,27 +1,41 @@
-# Game logs and statistics
+# Game records and reporting
 
-The Node server always collects game data. A single instance writes to `.hanabi-data/<port>/` beside the server, outside the web root. The port separates test servers from the live table. Only the service account should have access. Keep this directory out of static hosting, source control and backups. There is no reporting endpoint.
+## Private room data
 
-## Private game records
+Each code owns a SQLite Durable Object. Its current row contains the live deal, shuffled deck, both seats, secret credentials, knowledge, scoring and the analytics cursor. Each seat gets a random ID within the room. It survives reconnection, restarts of the deal and rematches. A new room receives fresh identities. These IDs cannot count unique people.
 
-`games.jsonl` contains one JSON object per opening deal, accepted turn and ending. Each record includes the three-digit `roomCode`, a unique `gameId` for the deal, the event sequence, timestamp and type, plus both players and their private cards after the event. Each card includes its ID, color and rank. Turns identify the actor and include the card played or discarded, play success or the clue given. The ending records the reason and score. A final turn and its ending have separate sequence numbers.
+The private history table stores accepted events with full hands and layout checkpoints keyed by deal and sequence. A turn and its ending have separate ordered records. The preceding checkpoint provides the before-image for CSV, including knowledge. The Worker only releases a seat-specific view during play. Both seats can inspect a finished deal. The room generation and deal ID scope replay requests. Invite tags confer no seat access.
 
-Each `playerId` is a random ID assigned to one seat in one room. It follows the seat if players switch, persists across reconnects and rematches, and changes when a code is reused for a new room. The game has no accounts. These IDs cannot measure unique people across rooms.
+Rooms retire after 24 hours without an open player connection. Archived deals remain in the room for seven days after replacement or retirement. Ended replays require the original seat cookie, which is renewed for seven days on entry. A cleared, replaced or expired credential can shorten player access. There is no public room list or reporting endpoint. Restrict room storage and backups to the operator. Tokens must never be exported, sent to D1 or included in logs. Infrastructure logs may still record request paths. Keep invitation paths out of external telemetry.
 
-The server rotates the current file before it exceeds 8 MiB, keeping one previous segment as `games.previous.jsonl`. Retention depends on activity. A restart clears live rooms even if logs remain on disk. Render’s ephemeral filesystem can lose these files on restart or deploy. A disk failure can lose records and produces a warning without blocking play. The log excludes request bodies, invite tags and network addresses. Infrastructure access logs have separate retention and should redact invite paths, query strings and request bodies.
+## D1
 
-## Aggregate statistics
+D1 receives a random deal ID, revision, last action sequence, timing, connection counts, status and aggregate counters. No private hands, player IDs, seat credentials, invite tags or room codes are sent. Only grant reporting access to operators who need it. Daily cleanup removes reports and lobby totals older than 365 days. Free storage limits may require earlier intervention.
 
-An asynchronous snapshot replaces `hanabi-metrics.json` every minute. Counters cover the current process only. A restart begins a new window. A crash can lose the last minute. The summary contains totals and timestamps. Detailed records stay in the separate log.
+A move and its pending summary commit in the same SQLite transaction. The five-second alarm coalesces writes and sends at most 16 summaries per batch. Monotonic revisions and event sequences protect against retries. The local copy is cleared only on matching revision after D1 succeeds. Retry delays grow from 15 seconds to one day. After six retries the row is parked. Alert on `summary_paused`. Inspect pending rows, resolve D1 availability and requeue the affected rows by setting due and attempt to zero and scheduling the room alarm. A later update to the deal also resumes delivery. No per-frame reporting or periodic idle heartbeat runs.
+
+The home page counts successful root GET requests asynchronously by UTC day. Lobby counts and explicit replay clicks can be missed on failure. An unavailable lobby observation or a rate with an empty denominator is null. Automatic replay loading never counts as a view. A CSV request counts once per deal.
+
+Use the D1 console or a read-only connection for these reports.
+
+```sql
+SELECT * FROM daily ORDER BY day DESC LIMIT 28;
+SELECT * FROM distributions WHERE day >= date('now','-7 days') ORDER BY day, metric;
+SELECT * FROM idle;
+```
+
+Daily reports group by deal creation day. Compare multi-day sums for rematches and seat fills crossing midnight. The idle gauges cover current rooms with no open connections after 30 minutes. A rematch starts a fresh deal. It inherits seat history without counting two new joins.
+
+## Counter definitions
 
 | Field | Meaning |
 | --- | --- |
-| `since`, `asOf` | Window boundaries in Unix milliseconds |
+| `since`, `asOf` | Window boundaries in legacy snapshots. D1 uses created and updated in Unix milliseconds |
 | `lobbyRequests`, `rooms`, `filled` | GETs of the root page, created rooms and rooms that have seen both seats. GETs include refreshes and crawlers. |
-| `joins`, `reconnects` | First stream per seat per room and returns after that seat's last stream closed. Parallel tabs do not add joins. |
+| `joins`, `reconnects` | First connection per seat per room and returns after the last tab closed. Parallel tabs do not add joins. |
 | `started`, `completed`, `outcomes` | Deals with a first accepted move, games ending by deck, strikes or perfect score, and counts by reason including forfeits |
 | `settings`, `scores`, `seatsAtEnd` | Distributions of validated starting settings per deal, completed scores by variant and distinct seats seen per finished room |
-| `actions`, `rejectedMoves` | Accepted rank clues, color clues, successful plays, misplays and discards. Rejections count failed turn attempts against an existing room. |
+| `actions`, `rejectedMoves` | Accepted rank clues, color clues, successful plays, misplays and discards. Rejections count invalid turn attempts on the live deal and turn. Stale messages and duplicate receipts are excluded. |
 | `turns`, `duration` | Wall time between consecutive accepted moves and from first move to end, including interruptions. Divide totalMs by samples when samples is positive. |
 | `abandonedByRestart`, `inactive`, `unfilled` | Started deals replaced before an ending, started deals idle without connections for 30 minutes, and unstarted rooms idle that long with fewer than two seats seen. The latter two are reversible gauges. |
 | `replayed`, `exports`, `rematches`, `restarts` | Deals with an explicit Replay click or CSV request, new deals after an ending, and resets before an ending |

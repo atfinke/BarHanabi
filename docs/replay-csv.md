@@ -1,6 +1,6 @@
 # Replay CSV Key
 
-`GET /api/replay.csv?code=<ROOM>` exports the full history of an ended game. Event and post-action hand rows describe **state after** the event they belong to. Game actions also carry explicit pre-action context through `pre_*` board columns and `pre_hand_card` rows so recap tools do not need to reverse-engineer decision-time state from the previous event.
+`GET /api/replay.csv?code=<ROOM>&roomId=<GENERATION>&deal=<DEAL>` requires a valid seat cookie and exports an ended deal. Event and post-action hand rows describe **state after** the event they belong to. Game actions also carry explicit pre-action context through `pre_*` board columns and `pre_hand_card` rows so recap tools do not need to reverse-engineer decision-time state from the previous event.
 
 ## Row types (`row_type`)
 
