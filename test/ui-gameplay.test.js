@@ -1615,28 +1615,21 @@ test("rainbow cards are included as a sixth suit", () => {
   assert.match(script, /id: "rainbow", label: "Rainbow"/);
 });
 
-test("a slow discard reply cannot undo the partner's next turn", async () => {
+test("disconnected discard cannot become a queued or successful move", async () => {
+  const client = loadClientForUiStateTest();
   const room = {
-    code: "TEST", status: "playing", version: 1, turnSeat: "A",
+    code: "047", status: "playing", version: 1, turnSeat: "A",
     players: [{ seat: "A", hand: [{ id: "a1" }] }, { seat: "B", hand: [{ id: "b1" }] }]
   };
-  const reply = { ...room, version: 2, turnSeat: "B" };
-  const client = loadClientForUiStateTest({
-    fetch: async () => ({ ok: true, json: async () => reply })
-  });
   client.state.room = room;
-  client.state.isOnline = true;
+  client.state.isOnline = false;
   client.state.selectedCards.A = ["a1"];
   client.selfDiscardButton.dispatchEvent("click");
-  assert.equal(client.state.pendingAction, true);
-
-  // The event stream can deliver both turns before the first HTTP reply resolves.
-  const latest = { ...room, version: 3, turnSeat: "A" };
-  client.state.room = latest;
-  await new Promise((resolve) => setImmediate(resolve));
-
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(client.state.pendingAction, false);
-  assert.equal(client.state.room, latest);
+  assert.equal(client.state.commands.size, 0);
+  assert.equal(client.state.room, room);
+  assert.equal(client.state.room.players[0].hand[0].id, "a1");
 });
 
 test("restarting before the first move cancels the other phone's pending confirmation", () => {

@@ -26,6 +26,7 @@ jobs:
       - run: npx --no-install cf deploy --prebuilt --dry-run
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm run test:phones
+      - run: NETWORK_MS=65 QUIET_MS=1000 npm run test:phones
       - run: npm run test:load -- 6
 
   publish:
@@ -64,5 +65,8 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN"
+          expected=hanabi-reports-preview
+          if [ "$MODE" = live ]; then expected=hanabi-reports; fi
+          npx --no-install cf d1 get "$HANABI_D1_ID" | jq -e --arg name "$expected" '(.result // .).name == $name'
           npx --no-install cf d1 query "$HANABI_D1_ID" --sql="$(cat migrations/0001_reports.sql)" --quiet
           npx --no-install cf deploy --prebuilt

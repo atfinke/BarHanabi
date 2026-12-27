@@ -11,11 +11,34 @@ const executablePath = process.env.CHROMIUM_PATH || (existsSync("/usr/bin/chromi
 const browser = await chromium.launch({ executablePath });
 const errors = [];
 const sent = [];
+const lagMs = Number(process.env.NETWORK_MS || 0);
+let lostReceipt;
 async function phone(width, height) {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: true, isMobile: true });
   page.setDefaultTimeout(8500);
+  if (lagMs) {
+    // Add a fixed delay in each direction while retaining the real Worker and cookies.
+    await page.routeWebSocket(/\/events\?/, socket => {
+      const server = socket.connectToServer();
+      const forward = (target, message) => setTimeout(() => target.send(message), lagMs);
+      socket.onMessage(message => {
+        sent.push(JSON.parse(message));
+        forward(server, message);
+      });
+      server.onMessage(message => {
+        const ack = JSON.parse(message);
+        if (!lostReceipt && ack.id && ack.room?.discard.length === 1) {
+          lostReceipt = ack.id;
+          socket.close();
+          server.close();
+          return;
+        }
+        forward(socket, message);
+      });
+    });
+  }
   page.on("pageerror", error => errors.push(error.message));
-  page.on("websocket", ws => ws.on("framesent", frame => sent.push(JSON.parse(frame.payload))));
+  if (!lagMs) page.on("websocket", ws => ws.on("framesent", frame => sent.push(JSON.parse(frame.payload))));
   return page;
 }
 
@@ -37,6 +60,7 @@ try {
   await sleep(Number(process.env.QUIET_MS || 11000));
   assert.equal(sent.length, before, "idle browsers sent game traffic");
   for (const [actor, peer] of [[a,b],[b,a]]) {
+    if (actor === b) await sleep(Number(process.env.QUIET_MS || 11000));
     const hand = actor.locator("#selfHand .table-card").first();
     const rect = await hand.boundingBox();
     const x = rect.x + rect.width / 2;
@@ -46,8 +70,11 @@ try {
     const first = Date.now();
     const mark = sent.length;
     await actor.mouse.move(x + 20, y - 4);
-    await peer.waitForFunction(() => playerForSeat(opponentSeat()).hand[0].layout.x > 20);
+    await peer.waitForFunction(() => Number(document.querySelector("#opponentHand .table-card").dataset.layoutX) > 18.05);
     const elapsed = Date.now() - first;
+    const still = sent.length;
+    await sleep(120);
+    assert.equal(sent.length, still, "a stationary finger sent additional motion");
     await actor.mouse.move(x+100, y, { steps: 24 });
     await actor.mouse.up();
     await actor.waitForFunction(() => !state.activeDrag && state.commands.size === 0);
@@ -63,6 +90,12 @@ try {
   }
   await a.tap("#selfDiscardButton");
   await b.waitForFunction(() => state.room.discard.length === 1 && state.room.turnSeat === "B");
+  if (lagMs) {
+    await a.waitForFunction(() => state.isOnline && state.room.discard.length === 1 && state.commands.size === 0);
+    assert.ok(lostReceipt);
+    assert.equal(sent.filter(packet => packet.id === lostReceipt).length, 2);
+    console.log("Recovered after lost acknowledgement with the same command ID.");
+  }
   await a.reload();
   await a.waitForFunction(() => state.isOnline && state.mySeat === "A" && state.room.discard.length === 1);
   await b.evaluate(() => state.events.close());

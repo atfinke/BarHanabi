@@ -238,7 +238,7 @@ test("failed local commit never acknowledges a move and retry is safe", async t 
   const db = await app.storage(room.code);
   const { turnId, deal } = a.room;
   const action = { id: crypto.randomUUID(), type: "discard", cardId: a.room.players[0].hand[0].id, turnId, deal };
-  await db.exec("CREATE TRIGGER fail_save BEFORE UPDATE ON outbox BEGIN SELECT RAISE(ABORT,'simulated write limit'); END");
+  await db.exec("CREATE TRIGGER fail_save BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT,'simulated write limit'); END");
   a.send(JSON.stringify(action));
   await delay(350);
   assert.ok(!a.packets.some(p => p.id === action.id && !p.error));
@@ -250,4 +250,39 @@ test("failed local commit never acknowledges a move and retry is safe", async t 
   assert.equal(resumed.room.turnId, turnId);
   assert.equal((await resumed.command(action)).room.discard.length, 1);
   resumed.close();
+});
+
+test("an expired room stops accepting invites but its archived replay still requires the seat cookie", async t => {
+  const app = await start(t);
+  const room = await table(app.origin);
+  const a = await connect(app.origin, room, "A");
+  const { deal } = a.room;
+  await a.command({ type: "forfeit" });
+  a.close();
+  await once(a, "close");
+  const db = await app.storage(room.code);
+  await db.exec("UPDATE current SET data=json_set(data, '$.expires', 0, '$.metrics.game.connection.online', json('[]'))");
+  await app.mf.dispose();
+  await app.boot();
+  const { origin } = app;
+  assert.equal((await fetch(origin + "/api/rooms" + room.query)).status, 404);
+  assert.equal((await fetch(origin + room.claim, { method: "POST", headers: { origin } })).status, 404);
+  const url = origin + "/api/replay" + room.query + "&deal=" + deal;
+  assert.equal((await fetch(url)).status, 403);
+  const reply = await fetch(url, { headers: { cookie: room.cookie.A } });
+  assert.equal(reply.status, 200);
+  assert.equal((await reply.json()).endReason, "forfeit");
+});
+
+test("rate limits reject a burst at the Worker without locking another address out", async t => {
+  const { mf } = await start(t);
+  const lookup = ip => mf.dispatchFetch("https://test.invalid/api/rooms?code=123", {
+    headers: { "cf-connecting-ip": ip }
+  });
+  let status;
+  for (let i = 0; i < 125 && status !== 429; i++) {
+    status = (await lookup("192.0.2.1")).status;
+  }
+  assert.equal(status, 429);
+  assert.equal((await lookup("192.0.2.2")).status, 404);
 });
