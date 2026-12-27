@@ -10,7 +10,7 @@ Rooms retire after 24 hours without an open player connection. Archived deals re
 
 ## D1
 
-D1 receives a random deal ID, revision, last action sequence, timing, connection counts, status and aggregate counters. No private hands, player IDs, seat credentials, invite tags or room codes are sent. Only grant reporting access to operators who need it. Daily cleanup removes reports and lobby totals older than 365 days. Free storage limits may require earlier intervention.
+D1 receives a random deal ID, revision, last action sequence, timing, connection counts, status, aggregate counters and a temporary turn history. Private hands, room player IDs, seat credentials, invite tags and room codes stay out of these records. Only the owner should have access to reports. Daily cleanup drops the turn history and arrivals after 35 days and deletes summaries and lobby totals after 365 days. Free storage limits may require earlier intervention.
 
 A move and its pending summary commit in the same SQLite transaction. The five-second alarm coalesces writes and sends at most 16 summaries per batch. Monotonic revisions and event sequences protect against retries. The local copy is cleared only on matching revision after D1 succeeds. Retry delays grow from 15 seconds to one day. After six retries the row is parked. Alert on `summary_paused`. Inspect pending rows, resolve D1 availability and requeue the affected rows by setting due and attempt to zero and scheduling the room alarm. A later update to the deal also resumes delivery. No per-frame reporting or periodic idle heartbeat runs.
 
@@ -42,4 +42,24 @@ Daily reports group by deal creation day. Compare multi-day sums for rematches a
 
 Room fill is `filled / rooms`. Use `rooms + rematches + restarts` as the deal denominator for start rate. For replay and rematch rates divide by the sum of outcomes, including forfeits. Count the first qualifying replay and export per deal. The automatic replay fetch for the score screen is excluded. A replay click is a best-effort signal to the same server and may be lost. Accepted turns and outcomes come from ordered server events. For a misplay rate divide misplays by successful plays plus misplays. Treat empty denominators as missing.
 
-Rematches measure continued play within one room. Measuring unique visitors, cross-day player retention or acquisition attribution would require additional tracking. The current schema deliberately avoids that tracking.
+## Private 28-day report
+
+`scripts/stats.mjs` exports `report(query)` for the owner's local report. Supply an authenticated, read-only `query(sql)` function returning an array of D1 rows. D1 groups observations before returning them. No report endpoint or account token is shipped to browsers.
+
+The report covers deals created today and the preceding 27 UTC days. Top-level action counts include unfinished deals. Variant heat maps and clue comparisons include completed deals with detailed observations. Pre-release deals retain their original counters. There is no backfill. Turn time excludes the first move. Duration runs from first action to ending, including forfeits. Room wait is creation to the second seat's first connection. Inactive and unfilled counts can change when players return. Abandonments count started deals retired without an ending.
+
+The game records a portfolio referral category only on a tagged arrival. It removes the tags before sharing. Each seat's first accepted move consumes that referral. A rematch, invite recipient or reconnect cannot duplicate the credit. The categories are self-reported. They support comparisons of aggregate starts per source.
+
+The lobby's **Game analytics** control lets a browser decline repeat-play measurement for new rooms. By default, a random game-specific ID in local storage expires after 90 days. Disabling measurement deletes that ID. Access to existing rooms still depends on the separate seat cookie. The report counts distinct IDs that took a turn and the subset with first turns on two or more UTC days across deals. These are browser profiles. Shared devices, clearing storage, opting out and rotation affect coverage.
+
+### Turn details
+
+New deals store a bounded sequence in `counts.trace`. Order gives the turn number. Each move includes the acting seat, gap in milliseconds since creation or the previous action, and the pre-turn score, deck size, hints and bomb count. No drag samples, draft clues or layout checkpoints enter this sequence.
+
+* A clue stores its type, value, number of cards touched and how many possible identities it eliminated across the partner's hand.
+* A play, bomb or discard stores suit, rank, previous stack level, slot in hand order, age in turns, turns since the last positive clue and counts of remaining possible ranks, colors and identities. A positive color clue can still leave Rainbow possible. The labels none, rank, color and both refer to positive clues. Deductions from other information are reflected in the possibility counts.
+* `lost` measures only the additional drop in the reachable score ceiling from losing the last available copy, allowing for already unreachable ranks. Terminal bombs count even when the displayed counter stays capped.
+
+The turn sequence shares the existing outbox write. The daily cleanup adds one update per expired detailed deal. Local examples with 82 Classic and 102 Rainbow turns used roughly 14–18 KB of JSON per deal, falling to about 600 bytes after cleanup. Allow extra space for indexes and SQLite pages. Check actual billed rows and storage against the [shared budget](cloudflare.md#capacity-and-evidence).
+
+In local D1 a report over 100 copies of a 102-turn Rainbow fixture read 13,202 rows across four queries. Most reads came from expanding turns for the card and clue breakdowns. Run on demand. Check actual row counts before increasing frequency as traffic grows.

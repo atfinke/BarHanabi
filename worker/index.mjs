@@ -1,6 +1,6 @@
 import engine from "../server.js";
 import site from "../site.js";
-import { failure, privateHeaders } from "./http.mjs";
+import { arrival, failure, privateHeaders } from "./http.mjs";
 import { recordLobby, pruneReports } from "./reporting.mjs";
 export { HanabiRoom } from "./room.mjs";
 
@@ -54,7 +54,7 @@ async function route(request, env, ctx) {
       const step = 10 * engine.randomInt(100) + [1,3,7,9][engine.randomInt(4)];
       for (let i = 0; i < 12; i++) {
         const code = String((start + i * step) % 1000).padStart(3, "0");
-        const result = await rooms.getByName(code).create(code, settings);
+        const result = await rooms.getByName(code).create(code, settings, arrival(request));
         if (result) return result;
       }
       return failure(503, "No game code available. Try again.");

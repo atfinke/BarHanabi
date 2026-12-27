@@ -12,6 +12,51 @@ function gameRecord(room, game, event) {
   };
 }
 
+// A lost last copy can also strand the ranks above it. Charge only the
+// reduction in the score ceiling that this particular move caused.
+function lostPoints(table, { color, rank }) {
+  const stack = table.fireworks[color];
+  if (rank <= stack) return 0;
+  const copies = [0,3,2,2,2,1];
+  for (const card of table.discard) if (card.color === color) copies[card.rank]--;
+  if (copies[rank] !== 1) return 0;
+  let ceiling = stack;
+  while (copies[ceiling + 1] > 0) ceiling++;
+  return Math.max(0, ceiling - rank + 1);
+}
+
+// Use the committed pre-action state. Only the played/discarded face, clue
+// information and derived counts cross into D1. The private card keys stay here.
+function traceTurn(room, game, trace, event) {
+  const { preTable: table, actorSeat: seat, cardId } = event;
+  const turn = trace.length + 1;
+  const timing = Math.max(0, event.at - (game.last ?? room.createdAt));
+  const step = { seat, ms: timing, deck: table.deckCount, hints: table.hints, bombs: table.bombs, score: table.score };
+  if (event.type === "give-clue") {
+    const before = event.preKnowledge[event.targetSeat].cards;
+    const after = event.knowledge[event.targetSeat].cards;
+    const removed = Object.keys(before).reduce((sum, id) =>
+      sum + before[id].identities.length - after[id].identities.length, 0);
+    for (const id of event.cardIds) game.touched[id] = turn;
+    trace.push({ ...step, action: "clue", kind: event.clue.kind, value: event.clue.value,
+      touched: event.cardIds.length, removed });
+    return;
+  }
+  const { color: suit, rank } = event.card;
+  const facts = room.knowledge[seat][cardId] || {};
+  const clue = facts.possibleRanks ? (facts.possibleColors ? "both" : "rank") : (facts.possibleColors ? "color" : "none");
+  const known = event.preKnowledge[seat].cards[cardId];
+  const action = event.type === "discard" ? "discard" : event.playable ? "play" : "bomb";
+  trace.push({ ...step, action, suit, rank, clue, stack: table.fireworks[suit],
+    slot: event.preHands[seat].findIndex(card => card.id === cardId) + 1,
+    age: turn - (game.drawn[cardId] || 0), sinceClue: game.touched[cardId] ? turn - game.touched[cardId] : null,
+    ranks: known.ranks.length, colors: known.colors.length, possibilities: known.identities.length,
+    lost: action === "play" ? 0 : lostPoints(table, event.card) });
+  delete game.drawn[cardId];
+  delete game.touched[cardId];
+  if (event.replacementCard) game.drawn[event.replacementCard.id] = turn;
+}
+
 function createMetrics(rooms, record, now = Date.now) {
   const games = new WeakMap();
   const counts = {
@@ -34,6 +79,8 @@ function createMetrics(rooms, record, now = Date.now) {
       if (old.started) counts.abandonedByRestart++;
     }
     const { includeRainbow, maxBombs, maxHints } = room.settings;
+    counts.schema = 2;
+    counts.trace = [];
     counts.settings[includeRainbow ? "rainbow" : "classic"]++;
     increment(counts.settings.hints, maxHints);
     increment(counts.settings.bombs, maxBombs);
@@ -41,7 +88,7 @@ function createMetrics(rooms, record, now = Date.now) {
       id: crypto.randomUUID(),
       playerIds: old?.playerIds || { A: crypto.randomUUID(), B: crypto.randomUUID() },
       connection: old?.connection || { seen: new Set(), online: new Set(), lastExit: room.createdAt },
-      seq: 0, started: false, replayed: false, exported: false, finished: false
+      seq: 0, started: false, replayed: false, exported: false, finished: false, drawn: {}, touched: {}
     });
     accepted(room);
   }
@@ -52,7 +99,10 @@ function createMetrics(rooms, record, now = Date.now) {
     else {
       counts.joins++;
       connection.seen.add(seat);
-      if (connection.seen.size === 2) counts.filled++;
+      if (connection.seen.size === 2) {
+        counts.filled++;
+        counts.waitMs = Math.max(0, now() - room.createdAt);
+      }
     }
     connection.online.add(seat);
   }
@@ -86,6 +136,12 @@ function createMetrics(rooms, record, now = Date.now) {
         break;
       }
       if (!["give-clue", "play", "discard"].includes(event.type)) continue;
+      // Older in-flight deals have no trace cursor. Keep their counters complete.
+      if (game.drawn && event.preTable) {
+        const entry = counts.arrivals?.[event.actorSeat];
+        if (entry) entry.day ??= new Date(event.at).toISOString().slice(0, 10);
+        traceTurn(room, game, counts.trace, event);
+      }
       if (!game.started) {
         counts.started++;
         game.started = true;

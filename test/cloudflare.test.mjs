@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runtime, migrate } from "../test-support/runtime.mjs";
 import { table, connect } from "../test-support/table.mjs";
+import { report } from "../scripts/stats.mjs";
+import { pruneReports } from "../worker/reporting.mjs";
 
 async function start(t) {
   const root = await mkdtemp(join(tmpdir(), "hanabi-test-"));
@@ -186,8 +188,56 @@ test("rematch keeps private seat IDs, replay and CSV. D1 retries converge once p
     assert.equal(totals[key], value, key);
   }
   assert.equal(totals.misplay_rate, null);
+  const summary = await report(async sql => (await db.prepare(sql).all()).results);
+  assert.equal(summary.replayed, 1);
+  assert.equal(summary.variants.classic.attempts, 0);
+  const counts = JSON.parse((await db.prepare("SELECT counts FROM deals WHERE id=?").bind(deal).first()).counts);
+  assert.deepEqual(counts.trace.map(t => t.action), ["clue", "discard"]);
+  assert.equal(counts.trace[1].clue, "rank");
+  assert.equal(counts.trace[1].sinceClue, 1);
   assert.ok((await db.prepare("SELECT * FROM distributions").all()).results.length);
   a.close(); b.close();
+});
+
+test("private breakdown counts the terminal bomb once and expires detailed observations", async t => {
+  const { db } = await start(t);
+  const { createMetrics } = await import("../analytics.js");
+  const { makeRoom, handleAction } = await import("../server.js");
+  const room = makeRoom("123", { rainbow: false, bombs: 0 });
+  const metrics = createMetrics(new Map());
+  metrics.begin(room);
+  const { counts } = metrics.snapshot(room);
+  const profile = crypto.randomUUID();
+  counts.arrivals = { A: { profile, source: "github" } };
+  // Move the unique red five into B's hand without changing the deck composition.
+  const target = room.players[1].hand;
+  const isFive = card => card.color === "red" && card.rank === 5;
+  const pile = [room.deck, ...room.players.map(p => p.hand)].find(cards => cards.some(isFive));
+  const i = pile.findIndex(isFive);
+  [target[0], pile[i]] = [pile[i], target[0]];
+  handleAction(room, { type: "give-clue", viewerSeat: "A", clue: { kind: "rank", value: 5 },
+    cardIds: target.filter(c => c.rank === 5).map(c => c.id) });
+  metrics.accepted(room);
+  handleAction(room, { type: "play", viewerSeat: "B", cardId: target[0].id });
+  metrics.accepted(room);
+  metrics.accepted(room);
+  assert.equal(counts.trace[1].lost, 1);
+  assert.equal(counts.trace[1].bombs, 0);
+  await db.prepare("INSERT INTO deals VALUES('fixture',1,4,?,?,'ended',NULL,2,?)")
+    .bind(room.createdAt, Date.now(), JSON.stringify(counts)).run();
+  const result = await report(async sql => (await db.prepare(sql).all()).results);
+  assert.equal(result.profiles, 1);
+  assert.ok(!JSON.stringify(result).includes(profile));
+  assert.deepEqual(result.sources, [{ source: "github", starts: 1 }]);
+  assert.equal(result.bombEnds, 1);
+  assert.deepEqual(result.variants.classic.cards, [{ suit: "red", rank: 5, attempts: 1, bombs: 1 }]);
+  assert.deepEqual(result.variants.classic.knowledge, [{ clue: "rank", attempts: 1, bombs: 1 }]);
+  await db.prepare("UPDATE deals SET created=unixepoch('now','-36 days')*1000").run();
+  await pruneReports(db);
+  const saved = JSON.parse((await db.prepare("SELECT counts FROM deals").first()).counts);
+  assert.equal(saved.trace, undefined);
+  assert.equal(saved.arrivals, undefined);
+  assert.equal(saved.actions.misplay, 1);
 });
 
 test("duplicate tabs share a seat, a dropped drag rolls back, and unrelated tables stay independent", async t => {

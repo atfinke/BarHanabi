@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import engine from "../server.js";
 import analytics from "../analytics.js";
-import { authenticatedSeat, failure, json, privateHeaders, seatCookie } from "./http.mjs";
+import { arrival, authenticatedSeat, failure, json, privateHeaders, seatCookie } from "./http.mjs";
 import { pack, unpack } from "./checkpoints.mjs";
 import { project, flush } from "./reporting.mjs";
 
@@ -25,8 +25,14 @@ function counters(state, reset = false) {
 function newDeal(room, previous) {
   const stats = counters(previous, true);
   stats.begin(room, previous?.room);
+  const metrics = stats.snapshot(room);
+  metrics.counts.arrivals = {};
+  for (const [seat, entry] of Object.entries(previous?.metrics.counts.arrivals || {})) {
+    // Keep the browser through a rematch. A referral counts on its first turn only.
+    metrics.counts.arrivals[seat] = { profile: entry.profile, source: entry.day ? null : entry.source };
+  }
   return {
-    room, metrics: stats.snapshot(room), keys: previous?.keys || { A: crypto.randomUUID() },
+    room, metrics, keys: previous?.keys || { A: crypto.randomUUID() },
     revision: 0, lastLayout: null, expires: Date.now() + DAY
   };
 }
@@ -141,10 +147,11 @@ export class HanabiRoom extends DurableObject {
     if (report) this.schedule(Date.now() + 5000);
   }
 
-  create(code, settings) {
+  create(code, settings, creator) {
     this.expire();
     if (this.state) return null;
     const next = newDeal(engine.makeRoom(code, settings));
+    if (creator) next.metrics.counts.arrivals.A = creator;
     this.save(next, true);
     return json({ code, roomId: next.room.roomId }, 201, seatCookie(code, next.keys.A));
   }
@@ -170,6 +177,7 @@ export class HanabiRoom extends DurableObject {
       if (state.keys.B) return failure(409, "Both seats are taken.");
       const next = structuredClone(state);
       next.keys.B = crypto.randomUUID();
+      if (next.metrics.counts.arrivals) next.metrics.counts.arrivals.B = arrival(request);
       this.save(next, false);
       return json({ seat: "B" }, 200, seatCookie(code, next.keys.B));
     }
