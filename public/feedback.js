@@ -184,6 +184,7 @@
   }
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) hush();
+    else if (context && sound.checked) unlock();
   });
   document.querySelector("#resultSheet")?.addEventListener("close", hush);
 

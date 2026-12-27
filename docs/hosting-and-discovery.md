@@ -23,3 +23,9 @@ The sitemap lists only the home page. Invitations carry noindex and no-referrer.
 After publishing, inspect the home page in Search Console. Submit the canonical sitemap. Save the previous 28 days of impressions, clicks, CTR and average position for the home page, split by device. Compare with the following 28 days on the same property. Record unavailable history as missing. Search engines choose when to crawl and which image to display.
 
 Check both PNGs in social preview tools. Send the homepage, two different invitations and an expired invitation in Messages. Verify each destination and confirm that a preview alone changes no seat. Check native share, cancel and Copy Link on iOS, macOS and Android.
+
+## Home Screen checks
+
+A cold launch opens the lobby. Reopening a link or entering a code restores the remembered seat in the same room. An existing session reconnects on return from the background. Seats, preferences and installations are tied to the origin.
+
+On an iPhone, compare Safari and the installed app. Check safe areas, VoiceOver, zoom, long press, the keyboard, backgrounding, force quit, updates and server restarts. The app needs a network connection.

@@ -372,8 +372,8 @@ window.addEventListener("visibilitychange", () => {
   }
 });
 
-window.addEventListener("pageshow", () => {
-  reconnectCurrentRoom();
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) reconnectCurrentRoom();
 });
 
 window.addEventListener("offline", () => {

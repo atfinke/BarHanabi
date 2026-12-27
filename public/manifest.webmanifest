@@ -1,13 +1,13 @@
 {
+  "id": "/",
   "name": "Bar Hanabi",
   "short_name": "Bar Hanabi",
-  "description": "A two-phone Hanabi table app.",
+  "description": "Play Hanabi together on two devices.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0a1020",
   "theme_color": "#0a1020",
-  "orientation": "portrait",
   "icons": [
     {
       "src": "/assets/icons/app-icon-192.png",
