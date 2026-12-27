@@ -1903,6 +1903,10 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   .setup-title h1 { font-size: clamp(46px, 5.1vw, 70px); }
 }
 
+/* The invite keeps a single, intentional entry point. */
+.invite-back, .setup.invited .setup-actions > :not(#inviteButton, .invite-back) { display: none; }
+.setup.invited .invite-back { display: grid; place-items: center; min-height: 44px; color: var(--muted); text-decoration: none; }
+#inviteNotice { text-align: center; color: var(--gold); }
 
 @media (prefers-reduced-motion: reduce) {
   .deck-reveal-panel, .clue-chooser-panel, .settings-popover-panel, .is-open > :first-child,

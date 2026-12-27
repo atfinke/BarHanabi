@@ -195,3 +195,27 @@ test("setup allows zero bombs for no-mistake games", async (t) => {
   assert.equal(reset.body.bombs, 0);
   assert.equal(reset.body.maxBombs, 0);
 });
+
+test("invite pages leave the room untouched and reject actions for an expired room", async (t) => {
+  const base = baseUrl(PORT + 6);
+  const server = spawn(process.execPath, ["server.js"], {
+    env: { ...process.env, PORT: String(PORT + 6), HANABI_PUBLIC_ORIGIN: "https://cards.example" }
+  });
+  t.after(() => server.kill("SIGTERM"));
+  await waitForServer(server, base);
+  const { code } = await createRoom(base);
+  const info = await (await fetch(base + "/api/rooms?code=" + code)).json();
+  const path = "/join/" + code + "/" + info.inviteTag;
+  const invite = await fetch(base + path);
+  const html = await invite.text();
+  assert.equal(invite.status, 200);
+  assert.ok(!html.includes(info.roomId) && !html.includes(info.inviteTag));
+  assert.equal(html, await (await fetch(base + "/join/000/invalid")).text());
+  const stale = await fetch(base + "/events?seat=B&roomId=previous&code=" + code);
+  assert.equal(stale.status, 409);
+  const { response } = await postAction(base, { code, roomId: "previous", type: "forfeit", seat: "A" });
+  assert.equal(response.status, 409);
+  const room = await readState(base, code);
+  assert.equal(room.version, 1);
+  assert.equal(room.presence.B, false);
+});

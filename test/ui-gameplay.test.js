@@ -152,10 +152,12 @@ function loadClientForUiStateTest(options = {}) {
   const sandbox = {
     Element: function Element() {},
     fetch: options.fetch,
+    navigator: options.navigator || {},
+    URL,
     document,
     window: {
       addEventListener() {},
-      location: { hash: "", pathname: "/" },
+      location: { hash: "", pathname: "/", origin: "https://hanabi.example", href: "https://hanabi.example/?user=private" },
       history: { replaceState() {} },
       requestAnimationFrame(callback) {
         callback(0);
@@ -488,25 +490,14 @@ test("settings can open again when rotation interrupts the closing transition", 
   assert.equal(client.document.querySelector("#gameView").inert, false);
 });
 
-test("room code control copies the full room share link", () => {
-  const html = read("public/index.html");
-  const script = read("public/app.js");
-
-  assert.match(html, /<button class="room-code-button" id="roomCodeLabel" type="button"[\s\S]*Copy room link[\s\S]*<\/button>/);
-  assert.match(script, /roomCodeLabel\.addEventListener\("click", \(\) => copyRoomLink\(\)\);/);
-  assert.match(script, /function updateRoomCodeLabel\(code\)/);
-  assert.match(script, /roomCodeLabel\.setAttribute\("aria-label", `Copy room link for \$\{normalizedCode\}`\);/);
-  assert.match(script, /async function copyRoomLink\(\)/);
-  assert.match(script, /const url = roomShareUrl\(code\);/);
-  assert.match(script, /await copyTextToClipboard\(url\);/);
-  assert.match(script, /showToast\("Link copied"\);/);
-  assert.match(script, /showToast\(`Copy failed · \$\{code\}`\);/);
-  assert.match(script, /function roomShareUrl\(code\)/);
-  assert.match(script, /const url = new URL\(window\.location\.href\);/);
-  assert.match(script, /url\.hash = `room=\$\{encodeURIComponent\(normalizedCode\)\}`;/);
-  assert.match(script, /function copyTextToClipboard\(text\)/);
-  assert.match(script, /navigator\.clipboard\?\.writeText/);
-  assert.match(script, /document\.execCommand\("copy"\)/);
+test("room code copies a public invitation with its original generation", async () => {
+  const copies = [];
+  const client = loadClientForUiStateTest({ navigator: { clipboard: { writeText: async text => copies.push(text) } } });
+  Object.assign(client.state, { currentCode: "047", inviteTag: "1200cafeba10", roomId: "private" });
+  client.roomCodeLabel.dispatchEvent("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(copies, ["https://hanabi.example/join/047/1200cafeba10"]);
+  assert.equal(client.document.querySelector("#toast").textContent, "Link copied");
 });
 
 test("room shows a code while waiting and distinguishes partner absence from a local outage", () => {

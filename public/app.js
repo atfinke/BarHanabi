@@ -44,6 +44,7 @@ const state = {
   room: null,
   currentCode: null,
   roomId: null,
+  inviteTag: null,
   mySeat: "A",
   selectedCards: { A: [], B: [] },
   peerSelectedCards: { A: [], B: [] },
@@ -88,6 +89,8 @@ const state = {
 const setupView = document.querySelector("#setupView");
 const gameView = document.querySelector("#gameView");
 const createRoomButton = document.querySelector("#createRoomButton");
+const inviteButton = document.querySelector("#inviteButton");
+const inviteNotice = document.querySelector("#inviteNotice");
 const joinForm = document.querySelector("#joinForm");
 const hintSetting = document.querySelector("#hintSetting");
 const bombSetting = document.querySelector("#bombSetting");
@@ -155,6 +158,7 @@ function setSetupPending(pending) {
   if (!pending && state.currentCode && !state.room) return;
   if (pending) toast.classList.add("hidden");
   createRoomButton.disabled = pending;
+  inviteButton.disabled = pending;
   roomCodeInput.readOnly = pending;
   joinForm.querySelector("button").disabled = pending || !roomCodeInput.validity.valid;
   setupView.setAttribute("aria-busy", String(pending));
@@ -382,10 +386,43 @@ applyPlayerPreferences(loadPlayerPreferences());
 installDebugActions();
 
 const initialRoom = readHashRoom();
-if (initialRoom) {
+const invitePath = /^\/join(?:\/|$)/.test(window.location.pathname);
+if (invitePath) {
+  const match = /^\/join\/(\d{3})\/([0-9a-f]{12})\/?$/.exec(window.location.pathname);
+  prepareInvite(match?.[1], match?.[2]);
+} else if (initialRoom) {
   enterRoom(initialRoom, { defaultSeat: "B" });
 } else {
   window.addEventListener("load", warmCardArt, { once: true });
+}
+
+// Fetch just public link metadata. A new visitor must tap Join before we
+// subscribe to a seat, even if their messaging app runs page JavaScript.
+async function prepareInvite(code, tag) {
+  setupView.classList.add("invited");
+  try {
+    const room = code && await request("/api/rooms?code=" + encodeURIComponent(code));
+    if (state.currentCode) return;
+    if (!room || room.inviteTag !== tag) return showInvalidInvite();
+    const known = seatForRoom(room.roomId, "");
+    if (known) {
+      await enterRoom(code, { defaultSeat: known, tag });
+      return;
+    }
+    inviteButton.textContent = (room.status === "ended" ? "Replay " : "Join ") + code;
+    inviteButton.hidden = false;
+    inviteButton.onclick = () => enterRoom(code, { defaultSeat: "B", tag });
+  } catch (error) {
+    showInvalidInvite(error.status !== 404);
+  }
+}
+
+function showInvalidInvite(offline = false) {
+  inviteButton.hidden = true;
+  setupView.classList.remove("invited");
+  inviteNotice.textContent = offline ? "Couldn’t connect. Try again." : "This game link has expired.";
+  inviteNotice.hidden = false;
+  if (!offline) window.history.replaceState(null, "", "/");
 }
 
 function readHashRoom() {
@@ -474,12 +511,18 @@ async function enterRoom(code, options = {}) {
     return;
   }
 
+  if (options.tag && options.tag !== room.inviteTag) {
+    setSetupPending(false);
+    showInvalidInvite();
+    return;
+  }
   resetLocalSelections();
   resetReplayState({ update: false });
   state.room = null;
   state.hasRenderedRoom = false;
   // A short code may belong to an unrelated game after a server restart.
   state.roomId = room.roomId;
+  state.inviteTag = room.inviteTag;
   state.mySeat = options.forceSeat
     ? normalizeSeatOption(options.defaultSeat, "A")
     : seatForRoom(state.roomId, options.defaultSeat || "B");
@@ -487,7 +530,7 @@ async function enterRoom(code, options = {}) {
   rememberSeatForRoom(state.roomId, state.mySeat);
   state.partnerSeen = false;
   state.currentCode = normalizedCode;
-  window.location.hash = `room=${encodeURIComponent(normalizedCode)}`;
+  window.history.replaceState(null, "", roomShareUrl(normalizedCode));
   connectEvents(normalizedCode);
 }
 
@@ -748,6 +791,7 @@ function leaveRoom(message) {
   state.layoutCheckpointTimer = null;
   state.currentCode = null;
   state.roomId = null;
+  state.inviteTag = null;
   state.room = null;
   setConnection(false);
   setSetupPending(false);
@@ -763,9 +807,9 @@ function leaveRoom(message) {
   setupView.inert = false;
   setupView.classList.remove("hidden");
   gameView.classList.add("hidden");
-  if (window.location.hash) {
-    window.history.replaceState(null, "", window.location.pathname);
-  }
+  setupView.classList.remove("invited");
+  inviteButton.hidden = true;
+  window.history.replaceState(null, "", "/");
   showToast(message);
 }
 
@@ -781,6 +825,10 @@ function showFirstDeal() {
   gameView.classList.remove("hidden");
   afterTransitions(setupView, () => {
     Object.assign(setupView.style, { left: "", top: "", width: "", height: "" });
+    if (!setupView.classList.contains("hidden")) return;
+    setupView.classList.remove("invited");
+    inviteButton.hidden = true;
+    inviteNotice.hidden = true;
   });
 }
 
@@ -790,7 +838,7 @@ function connectEvents(code) {
   }
 
   setConnection(false);
-  state.events = new EventSource(`/events?code=${encodeURIComponent(code)}&seat=${encodeURIComponent(state.mySeat)}`);
+  state.events = new EventSource(`/events?code=${encodeURIComponent(code)}&seat=${encodeURIComponent(state.mySeat)}&roomId=${encodeURIComponent(state.roomId)}`);
 
   state.events.addEventListener("state", (event) => {
     if (event.target !== state.events) return;
@@ -807,7 +855,7 @@ function connectEvents(code) {
     }
     if (firstDeal) {
       setSetupPending(false);
-      if (initialRoom) warmCardArt();
+      if (initialRoom || invitePath) warmCardArt();
     }
   });
 
@@ -823,7 +871,9 @@ function connectEvents(code) {
     if (source.readyState !== EventSource.CLOSED) return;
     const response = await fetch(`/api/rooms?code=${encodeURIComponent(code)}`).catch(() => null);
     if (source !== state.events) return;
-    if (response?.status === 404) {
+    const lookup = response?.ok ? await response.json().catch(() => null) : null;
+    if (source !== state.events) return;
+    if (response?.status === 404 || (lookup && lookup.roomId !== state.roomId)) {
       leaveRoom("Room expired. Create a new room.");
       return;
     }
@@ -949,7 +999,7 @@ async function action(payload, options = {}) {
   try {
     const updated = await request("/api/actions", {
       method: "POST",
-      body: { code, viewerSeat, ...payload }
+      body: { code, roomId: state.roomId, viewerSeat, ...payload }
     });
     // The stream may already have delivered a later turn or a fresh deal.
     if (code !== state.room?.code || viewerSeat !== state.mySeat) return null;
@@ -983,10 +1033,8 @@ async function copyRoomLink() {
 }
 
 function roomShareUrl(code) {
-  const normalizedCode = String(code || "").trim().toUpperCase();
-  const url = new URL(window.location.href);
-  url.hash = `room=${encodeURIComponent(normalizedCode)}`;
-  return url.toString();
+  const path = state.inviteTag ? "/join/" + code + "/" + state.inviteTag : "/#room=" + encodeURIComponent(code);
+  return new URL(path, window.location.origin).href;
 }
 
 async function copyTextToClipboard(text) {
@@ -2216,11 +2264,11 @@ function revealCardImageWhenReady(wrapper, image) {
 }
 
 function cardAssetPath(card) {
-  return `assets/cards/${card.color}-${card.rank}.webp`;
+  return `/assets/cards/${card.color}-${card.rank}.webp`;
 }
 
 function cardBackAssetPath() {
-  return "assets/cards/back.webp";
+  return "/assets/cards/back.webp";
 }
 
 gameView.addEventListener("contextmenu", (event) => {

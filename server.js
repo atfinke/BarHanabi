@@ -93,6 +93,9 @@ function makeRoom(code, rawSettings = {}, options = {}) {
   const room = {
     code,
     roomId: options.roomId || crypto.randomUUID(),
+    // Public link generation, unrelated to seat identity. Never reuse an old
+    // invitation when a short code is reassigned after a restart.
+    inviteTag: options.inviteTag || crypto.randomBytes(6).toString("hex"),
     settings,
     colors,
     startingSeat,
@@ -842,6 +845,7 @@ function handleAction(room, action) {
   if (type === "reset") {
     const fresh = makeRoom(room.code, room.settings, {
       roomId: room.roomId,
+      inviteTag: room.inviteTag,
       startingSeat: nextSeat(normalizeStartingSeat(room.startingSeat))
     });
     rooms.set(room.code, fresh);
@@ -1452,7 +1456,8 @@ function readJson(request) {
 
 function serveStatic(request, response) {
   const url = new URL(request.url, `http://${request.headers.host}`);
-  const requestPath = url.pathname === "/" ? "/index.html" : url.pathname;
+  const invite = /^\/join(?:\/|$)/.test(url.pathname);
+  const requestPath = invite || url.pathname === "/" ? "/index.html" : url.pathname;
   const filePath = path.normalize(path.join(PUBLIC_DIR, requestPath));
 
   if (!filePath.startsWith(PUBLIC_DIR)) {
@@ -1482,6 +1487,7 @@ function serveStatic(request, response) {
       ".webmanifest": "application/manifest+json; charset=utf-8"
     }[extension] || "application/octet-stream";
 
+    if (invite) response.setHeader("Referrer-Policy", "no-referrer");
     response.writeHead(200, {
       "content-type": contentType,
       "cache-control": extension === ".webp" ? "public, max-age=86400" : "no-store"
@@ -1519,7 +1525,7 @@ async function router(request, response) {
         sendJson(response, 404, { error: "Room not found." });
         return;
       }
-      sendJson(response, 200, { code: room.code, roomId: room.roomId });
+      sendJson(response, 200, { code: room.code, roomId: room.roomId, inviteTag: room.inviteTag, status: room.status });
       return;
     }
 
@@ -1578,6 +1584,10 @@ async function router(request, response) {
         sendJson(response, 404, { error: "Room not found." });
         return;
       }
+      if (body.roomId && body.roomId !== room.roomId) {
+        sendJson(response, 409, { error: "Game expired." });
+        return;
+      }
       const nextRoom = handleAction(room, body);
       sendJson(response, 200, publicState(nextRoom, normalizeSeat(body.viewerSeat || body.seat)));
       return;
@@ -1591,6 +1601,10 @@ async function router(request, response) {
         return;
       }
 
+      if (url.searchParams.has("roomId") && url.searchParams.get("roomId") !== room.roomId) {
+        sendJson(response, 409, { error: "Game expired." });
+        return;
+      }
       response.writeHead(200, {
         "content-type": "text/event-stream; charset=utf-8",
         "cache-control": "no-store",
