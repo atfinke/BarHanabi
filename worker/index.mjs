@@ -81,7 +81,8 @@ async function route(request, env, ctx) {
     return new Response(request.method === "HEAD" ? null : html, { headers: {
       ...((invite || preview) ? privateHeaders : {}),
       "cache-control": "no-store", "content-type": "text/html; charset=utf-8",
-      "referrer-policy": "no-referrer", "x-content-type-options": "nosniff"
+      "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+      "x-frame-options": "SAMEORIGIN"
     } });
   }
   return env.ASSETS.fetch(request);

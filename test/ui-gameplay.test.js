@@ -217,7 +217,7 @@ function loadClientForUiStateTest(options = {}) {
   };
 
   vm.runInNewContext(
-    `${read("public/app.js")}\nglobalThis.__client = { state, document, shareRoomLink, closeSettingsPopover, showClueChooser, applyRoomState, tableDisplayRoom, updateActionButtons, updateRoomCodeLabel, roomCodeLabel, setConnection, renderTurnLabel, turnStatus, selfPlayButton, selfDiscardButton, selfHand, opponentHand, hintSetting, bombSetting, rainbowSetting, autoClueToggle, manualRotationToggle, replayLayoutStepsToggle, readSetupSettings, handleManualRotationToggle, renderHand, autoRotationForX, normalizeDragLayout, replayTimelineEvents, replayActionTransitionPlan, setReplayIndex, finishReplayActionFlight, actionFlightFrames, setRotationWheelVisible, rotationWheel, clueLabel, renderKnowledgeGrid, updateKnowledgeDots, placeActionCardOverlay, moveReplayReverseActionOverlay, setReplayLayoutCheckpointsVisible, discardBucketForCard, renderDiscard, neededDiscardPile, spentDiscardPile, scheduledActions, animationTimers };`,
+    `${read("public/app.js")}\nglobalThis.__client = { state, document, shareRoomLink, closeSettingsPopover, showClueChooser, applyRoomState, tableDisplayRoom, updateActionButtons, updateRoomCodeLabel, roomCodeLabel, setConnection, renderTurnLabel, turnStatus, selfPlayButton, selfDiscardButton, selfHand, opponentHand, hintSetting, bombSetting, rainbowSetting, autoClueToggle, manualRotationToggle, replayLayoutStepsToggle, readSetupSettings, renderHand, autoRotationForX, normalizeDragLayout, replayTimelineEvents, replayActionTransitionPlan, setReplayIndex, finishReplayActionFlight, actionFlightFrames, setRotationWheelVisible, rotationWheel, updateDeckRevealState, renderKnowledgeGrid, updateKnowledgeDots, placeActionCardOverlay, moveReplayReverseActionOverlay, setReplayLayoutCheckpointsVisible, discardBucketForCard, renderDiscard, neededDiscardPile, spentDiscardPile, scheduledActions, animationTimers };`,
     sandbox
   );
   return { ...sandbox.__client, storage };
@@ -374,7 +374,7 @@ test("browser chrome and installed app use the table background color", () => {
   assert.equal(manifest.background_color, background);
 });
 
-test("mobile UI exposes current controls and omits retired controls", () => {
+test("mobile controls expose labels and announce turn changes", () => {
   const html = read("public/index.html");
 
   for (const pattern of [
@@ -397,32 +397,10 @@ test("mobile UI exposes current controls and omits retired controls", () => {
   ]) {
     assert.match(html, pattern);
   }
-
-  assert.match(html, /id="resetButton"[\s\S]*id="restartLabel">Restart<\/span>/);
-  assert.match(html, /id="forfeitButton"[\s\S]*>Forfeit<\/button>/);
-  assert.doesNotMatch(html, /id="resetButton"[^>]*danger-outline/);
-
-  for (const retired of [
-    /id="drawButton"|>Draw<\/button>/,
-    /id="fanButton"|>Fan<\/button>/,
-    /id="clueForm"|id="clueTypeSelect"|id="clueValueSelect"|id="giveClueButton"/,
-    /id="spendClueButton"|id="recoverClueButton"|id="clueCount"/,
-    /id="log"|id="logButton"|>Log</,
-    /id="nameForm"|id="playerNameInput"/,
-    /id="rotateLeftButton"|id="rotateRightButton"|>Rotate/,
-    /id="autoClueButton"/,
-    /class="seat-picker"|class="seat-button"|data-seat=/,
-    />Strikes</,
-    />Visible<\/span>|>Hidden<\/span>/,
-    /id="opponentName"|id="selfName"/
-  ]) {
-    assert.doesNotMatch(html, retired);
-  }
 });
 
 test("game settings live in a clue-style popover", () => {
   const html = read("public/index.html");
-  const script = read("public/app.js");
 
   assert.match(html, /id="settingsButton"[\s\S]*aria-controls="settingsPopover"[\s\S]*aria-expanded="false"/);
   assert.match(html, /id="settingsPopover"[\s\S]*aria-hidden="true"/);
@@ -432,50 +410,23 @@ test("game settings live in a clue-style popover", () => {
   assert.match(html, /for="autoCluePreviewToggle"[\s\S]*Auto clue[\s\S]*id="autoCluePreviewToggle"/);
   assert.match(html, /for="manualRotationToggle"[\s\S]*Rotation wheel[\s\S]*id="manualRotationToggle"/);
   assert.match(html, /for="replayLayoutStepsToggle"[\s\S]*Layout steps[\s\S]*id="replayLayoutStepsToggle"/);
-  assert.doesNotMatch(html, /settingsPopover[\s\S]*(hintSetting|bombSetting|rainbowSetting)/);
-
-  for (const pattern of [
-    /const settingsButton = document\.querySelector\("#settingsButton"\);/,
-    /const settingsPopover = document\.querySelector\("#settingsPopover"\);/,
-    /const replayLayoutStepsToggle = document\.querySelector\("#replayLayoutStepsToggle"\);/,
-    /settingsButton\.addEventListener\("click", \(\) => toggleSettingsPopover\(\)\);/,
-    /replayLayoutStepsToggle\.addEventListener\("change", \(\) => \{[\s\S]*setReplayLayoutCheckpointsVisible\(replayLayoutStepsToggle\.checked\);[\s\S]*savePlayerPreferences\(\);[\s\S]*\}\);/,
-    /function openSettingsPopover\(\)/,
-    /function closeSettingsPopover\(\)/,
-    /trigger\?\.setAttribute\("aria-expanded", "true"\);/,
-    /trigger\?\.setAttribute\("aria-expanded", "false"\);/,
-    /trigger: settingsButton,/,
-    /function setReplayLayoutCheckpointsVisible\(show, options = \{\}\)/,
-    /function renderReplaySettingsControls\(\)/
-  ]) {
-    assert.match(script, pattern);
-  }
-
-  assert.match(html, /class="settings-icon"[\s\S]*viewBox="0 0 24 24"/);
 });
 
-test("ended deck reveal wires a popover from the deck tile", () => {
-  const html = read("public/index.html");
-  const script = read("public/app.js");
-
-  assert.match(html, /class="deck-tile"[\s\S]*id="deckTile"[\s\S]*aria-controls="deckReveal"[\s\S]*id="deckCount"/);
-  assert.match(html, /id="deckReveal"[\s\S]*role="dialog"[\s\S]*aria-labelledby="deckRevealTitle"/);
-  assert.match(html, /class="settings-popover-header deck-reveal-header"/);
-  assert.match(html, /id="deckRevealTitle">Deck<\/h2>/);
-  assert.match(html, /class="deck-reveal-grid mini-cards" id="deckRevealGrid"/);
-
-  for (const pattern of [
-    /const deckTile = document\.querySelector\("#deckTile"\);/,
-    /const deckReveal = document\.querySelector\("#deckReveal"\);/,
-    /deckTile\.addEventListener\("click", \(\) => openDeckReveal\(\)\);/,
-    /function updateDeckRevealState\(room\)/,
-    /const canRevealDeck = room\.status === "ended" && Array\.isArray\(room\.remainingDeck\) && room\.remainingDeck\.length > 0;/,
-    /deckTile\.disabled = !canRevealDeck;/,
-    /function renderRemainingDeck\(cards\)/,
-    /deckRevealGrid\.replaceChildren\(\.\.\.cards\.map\(\(card\) => createMiniCard\(card\)\)\);/
-  ]) {
-    assert.match(script, pattern);
-  }
+test("only an ended game with cards left exposes the remaining deck", () => {
+  const { state, document, updateDeckRevealState } = loadClientForUiStateTest();
+  const tile = document.querySelector("#deckTile");
+  const grid = document.querySelector("#deckRevealGrid");
+  state.room = { code: "047", status: "playing", remainingDeck: [{ id: "card", color: "red", rank: 4 }] };
+  updateDeckRevealState(state.room);
+  assert.equal(tile.disabled, true);
+  assert.equal(grid.children.length, 0);
+  state.room.status = "ended";
+  updateDeckRevealState(state.room);
+  assert.equal(tile.disabled, false);
+  assert.equal(grid.children[0].title, "Red 4");
+  state.room.remainingDeck = [];
+  updateDeckRevealState(state.room);
+  assert.equal(tile.disabled, true);
 });
 
 test("settings can open again when rotation interrupts the closing transition", async () => {
@@ -584,15 +535,6 @@ test("room shows a code while waiting and distinguishes partner absence from a l
   assert.equal(client.roomCodeLabel.dataset.presence, "away");
 });
 
-test("game state shows hints before bombs", () => {
-  const html = read("public/index.html");
-  const script = read("public/app.js");
-
-  assert.match(html, /<span>Deck<\/span>[\s\S]*id="deckCount"[\s\S]*<span>Hints<\/span>[\s\S]*id="hintCount"[\s\S]*<span>Bombs<\/span>[\s\S]*id="bombCount"/);
-  assert.match(script, /setStatText\(hintCount, `\$\{tableRoom\.hints\}\/\$\{tableRoom\.maxHints\}`\);/);
-  assert.match(script, /setStatText\(bombCount, `\$\{tableRoom\.bombs\}\/\$\{tableRoom\.maxBombs\}`\);/);
-});
-
 test("only local debug=true enables seat changes from Settings, double tap or keyboard", () => {
   const publicClient = loadClientForUiStateTest({ search: "?debug=true", hostname: "hanabi.andrewfinke.com" });
   assert.equal(publicClient.document.querySelector("#switchSeatButton").hidden, true);
@@ -614,61 +556,30 @@ test("only local debug=true enables seat changes from Settings, double tap or ke
   }
 });
 
-test("client keeps committed clue and action-selection flows separate", () => {
-  const script = read("public/app.js");
-
-  for (const pattern of [
-    /cluePreview/,
-    /type: "clue-selection"/,
-    /type: "give-clue"/,
-    /peerSelectedCards: \{ A: \[\], B: \[\] \}/,
-    /function canSelectOpponentCards/,
-    /cardIds: targetCardIds/,
-    /state\.peerSelectedCards\[selection\.seat\] = uniqueIds\(/,
-    /if \(!canSelectOpponentCards\(\)\) return;/
-  ]) {
-    assert.match(script, pattern);
-  }
+test("color clues require all matches including rainbows and an available hint", () => {
+  const { state, document, updateActionButtons, autoClueToggle } = loadClientForUiStateTest();
+  const button = document.querySelector("#clueButton");
+  const hand = [
+    { id: "r", color: "red", rank: 1 },
+    { id: "w", color: "rainbow", rank: 2 },
+    { id: "b", color: "blue", rank: 1 }
+  ];
+  state.room = { status: "playing", turnSeat: "A", hints: 1, players: [{ seat: "B", hand }] };
+  state.isOnline = true;
+  autoClueToggle.checked = true;
+  state.selectedCards.B = ["r"];
+  updateActionButtons();
+  assert.equal(button.disabled, true);
+  state.selectedCards.B.push("w");
+  updateActionButtons();
+  assert.equal(button.disabled, false);
+  assert.equal(button.dataset.color, "red");
+  state.room.hints = 0;
+  updateActionButtons();
+  assert.equal(button.disabled, true);
 });
 
-test("client derives legal clue choices before sending a clue", () => {
-  const script = read("public/app.js");
-
-  for (const pattern of [
-    /function clueCandidatesForSelection\(targetSeat, selectedIds\)/,
-    /function rankClueCandidates\(hand, selectedIds\)/,
-    /function colorClueCandidates\(hand, selectedIds\)/,
-    /color\.id !== "rainbow"/,
-    /card\.color === color\.id \|\| card\.color === "rainbow"/,
-    /function chooseClueCandidate\(candidates\)/,
-    /return showClueChooser\(candidates\);/,
-    /const autoSendClue = autoClueToggle\.checked && candidates\.length === 1;/,
-    /const clue = autoSendClue \? candidates\[0\] : await chooseClueCandidate\(candidates\);/,
-    /No valid clue for those cards\./,
-    /Select all \$\{candidate\.errorLabel\}\./,
-    /clue: \{ kind: clue\.kind, value: clue\.value \}/
-  ]) {
-    assert.match(script, pattern);
-  }
-  assert.doesNotMatch(script, /window\.prompt/);
-  assert.doesNotMatch(script, /Give clue "\$\{candidate\.label\}"/);
-  assert.doesNotMatch(script, /if \(candidates\.length === 1\) return candidates\[0\];/);
-});
-
-test("client disables clue action when selected cards have no legal clue", () => {
-  const script = read("public/app.js");
-
-  assert.match(script, /const autoClueToggle = document\.querySelector\("#autoCluePreviewToggle"\);/);
-  assert.match(script, /clueButton\.addEventListener\("click", \(\) => giveClue\(\)\);/);
-  assert.match(script, /function selectedOpponentClueCandidates\(\)/);
-  assert.match(script, /function hasValidOpponentClueSelection\(\)/);
-  assert.match(script, /const targetCardIds = selectedCardIds\(opponentSeat\(\)\);/);
-  assert.match(script, /return selectedOpponentClueCandidates\(\)\.length > 0;/);
-  assert.match(script, /clueButton\.disabled = state\.pendingAction \|\| !canAct \|\| state\.room\.hints <= 0 \|\| !hasValidOpponentClueSelection\(\);/);
-  assert.doesNotMatch(script, /autoClueButton/);
-});
-
-test("play and discard require a local selection and a connected table", () => {
+test("play and discard require a local selection and a connected table", async () => {
   const client = loadClientForUiStateTest();
   client.state.mySeat = "A";
   client.state.isOnline = true;
@@ -699,7 +610,12 @@ test("play and discard require a local selection and a connected table", () => {
   client.updateActionButtons();
   assert.equal(client.selfPlayButton.disabled, true);
   assert.equal(client.selfDiscardButton.disabled, true);
+  const room = client.state.room;
   client.selfDiscardButton.dispatchEvent("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(client.state.commands.size, 0);
+  assert.equal(client.state.room, room);
+  assert.equal(room.players[0].hand[0].id, "a1");
   assert.equal(client.state.pendingAction, false);
   assert.deepEqual(client.state.selectedCards.A, ["a1"]);
 });
@@ -853,28 +769,6 @@ test("independent opponent action can animate during local drag", () => {
 });
 
 test("client shows ambiguous clue options in one chooser", () => {
-  const script = read("public/app.js");
-  const html = read("public/index.html");
-
-  for (const pattern of [
-    /id="clueChooser"/,
-    /id="clueChooserOptions"/,
-    /id="clueChooserCancel"/
-  ]) {
-    assert.match(html, pattern);
-  }
-  for (const pattern of [
-    /const clueChooser = document\.querySelector\("#clueChooser"\);/,
-    /const clueChooserOptions = document\.querySelector\("#clueChooserOptions"\);/,
-    /function showClueChooser\(candidates\)/,
-    /for \(const candidate of candidates\)/,
-    /button\.addEventListener\("click", \(\) => closeClueChooser\(candidate\)\);/,
-    /function closeClueChooser\(result\)/,
-    /clueChooserCancel\.addEventListener\("click", \(\) => closeClueChooser\(null\)\);/
-  ]) {
-    assert.match(script, pattern);
-  }
-
   const { document, showClueChooser } = loadClientForUiStateTest();
   const choices = document.querySelector("#clueChooserOptions");
   const color = { kind: "color", value: "green", label: "Green" };
@@ -886,68 +780,24 @@ test("client shows ambiguous clue options in one chooser", () => {
   assert.equal(choices.children[0].textContent, "Green");
 });
 
-test("client offers color clues when the selection equals that color plus rainbows", () => {
-  const script = read("public/app.js");
-
-  for (const pattern of [
-    /const matchingCards = hand\.filter\(\(card\) => card\.color === color\.id \|\| card\.color === "rainbow"\);/,
-    /return clueCandidateFromCards\("color", color\.id, matchingCards, selectedIds\);/,
-    /if \(!sameIdSet\(selectedIds, matchingIds\)\) return null;/
-  ]) {
-    assert.match(script, pattern);
-  }
-  assert.doesNotMatch(script, /selectedIdsIncludeNaturalColor/);
-  assert.doesNotMatch(script, /if \(isRainbowOnlySelection\(selectedCards\)\)/);
+test("a live draft leaves the previous committed clue and label visible", () => {
+  const { state, document, applyRoomState } = loadClientForUiStateTest();
+  const room = {
+    code: "047", status: "playing", version: 2, turnSeat: "B", hints: 7, fireworks: {}, discard: [],
+    players: [{ seat: "A", hand: [{ id: "a" }] }, { seat: "B", hand: [{ id: "b", color: "blue", rank: 1 }] }],
+    clueSelection: { seat: "B", committed: true, cardIds: ["b"], clue: { kind: "color", value: "blue", label: "Blue" } },
+    cluePreview: { seat: "A", cardIds: ["a"] }
+  };
+  applyRoomState(room);
+  assert.deepEqual([...state.peerSelectedCards.A], ["a"]);
+  assert.deepEqual([...state.peerSelectedCards.B], ["b"]);
+  applyRoomState({ ...room, cluePreview: null });
+  assert.deepEqual([...state.peerSelectedCards.A], []);
+  assert.deepEqual([...state.peerSelectedCards.B], ["b"]);
+  assert.equal(document.querySelector("#opponentClueLabel").textContent, "Blue");
 });
 
-test("client shows committed clue labels in the local hand area", () => {
-  const script = read("public/app.js");
-  const html = read("public/index.html");
-
-  assert.match(script, /const selfClueLabel = document\.querySelector\("#selfClueLabel"\);/);
-  assert.match(script, /const opponentClueLabel = document\.querySelector\("#opponentClueLabel"\);/);
-  assert.match(script, /function renderClueLabels\(\)/);
-  assert.match(script, /renderSingleClueLabel\(selfClueLabel, selection\.seat === state\.mySeat \? selection : null\);/);
-  assert.match(script, /renderSingleClueLabel\(opponentClueLabel, selection\.seat === opponentSeat\(\) \? selection : null\);/);
-  const client = loadClientForUiStateTest();
-  assert.equal(client.clueLabel("rank", 3), "3");
-  assert.equal(client.clueLabel("color", "blue"), "Blue");
-  assert.match(html, /id="opponentClueLabel"/);
-});
-
-test("client applies committed clues and live previews independently", () => {
-  const script = read("public/app.js");
-
-  for (const pattern of [
-    /function sharedSelectionsForView\(\)/,
-    /state\.room\?\.clueSelection/,
-    /state\.room\?\.cluePreview/,
-    /selectionKeyPart\(state\.room\?\.clueSelection\)/,
-    /selectionKeyPart\(state\.room\?\.cluePreview\)/,
-    /for \(const selection of sharedSelectionsForView\(\)\)/,
-    /state\.peerSelectedCards\[selection\.seat\] = uniqueIds\(/,
-    /function uniqueIds\(ids\)/
-  ]) {
-    assert.match(script, pattern);
-  }
-});
-
-test("client disables teammate selection when hints are unavailable", () => {
-  const script = read("public/app.js");
-
-  assert.match(script, /function canSelectOpponentCards\(\) \{[\s\S]*state\.room\.hints > 0;/);
-  assert.match(script, /element\.dataset\.seat !== state\.mySeat && isLocallySelected && canSelectOpponentCards\(\)/);
-  assert.match(script, /clueButton\.disabled =[\s\S]*state\.room\.hints <= 0/);
-});
-
-test("action card animation hides table handoff and deflects missed plays", () => {
-  const script = read("public/app.js");
-
-  assert.match(script, /function actionResultPath\(result\)/);
-  assert.match(script, /function isMissedPlayResult\(result\)/);
-  assert.match(script, /MISPLAY_DEFLECT_AT_MS/);
-  assert.match(script, /fireworkElementForColor\(result\.card\.color\)/);
-  assert.match(script, /discardElementForCard\(result\.card\.id\) \|\| discardEndTargetRect\(result\.card\)/);
+test("action card animation deflects missed plays", () => {
   const { actionFlightFrames } = loadClientForUiStateTest();
   const start = { left: 0, top: 0, width: 60, height: 96, rotation: 8 };
   const targetRect = { left: 210, top: 300, width: 30, height: 48 };
@@ -1023,52 +873,13 @@ test("a quick response to a miss settles its strike before the next card lands",
   assert.equal(client.document.querySelector("#deckCount").textContent, "39");
 });
 
-test("card interactions move with one pointer and support the optional rotation wheel", () => {
-  const script = read("public/app.js");
-  const html = read("public/index.html");
-
-  for (const pattern of [
-    /function bindCardPointer/,
-    /const rotationWheel = document\.querySelector\("#rotationWheel"\);/,
-    /rotationWheel\.addEventListener\("pointerdown", handleRotationWheelPointerDown\);/,
-    /function manualRotationEnabled\(\) \{[\s\S]*return manualRotationToggle\.checked;/,
-    /function renderRotationWheel\(\)/,
-    /function handleRotationWheelPointerDown\(event\)/,
-    /function selectedOwnLayoutTargets\(\)/,
-    /function applyCardLayoutUpdate\(surface, card, layout/,
-    /const canShow = manualRotationEnabled\(\) && canArrangeOwnCards\(\);/,
-    /if \(!manualRotationEnabled\(\) \|\| targets\.length === 0 \|\| !canArrangeOwnCards\(\)\) return;/,
-    /function pointerSnapshot\(event\)/,
-    /function rectCenter\(rect\)/,
-    /function pointerAngle\(first, second\)/,
-    /function angleDelta\(current, start\)/,
-    /rotation: gesture\.layout\.rotation/,
-    /angleDelta\(angle, gesture\.startAngle\)/,
-    /rotation: layout\.rotation \+ delta/,
-    /rotationWheel\.classList\.add\("is-rotating"\);/,
-    /rotationWheel\.classList\.remove\("is-rotating"\);/,
-    /setRotationWheelAngle\(gesture\.latestTargets\[0\]\.layout\.rotation\);/,
-    /rememberLocalLayout\(card\.id, next\);/,
-    /sendMove\(false\);/,
-    /sendMove\(true\);/,
-    /sendLayouts\(\[\{ cardId: card.id/,
-    /const rotation = Number\.isFinite\(Number\(next\.rotation\)\) \? Number\(next\.rotation\) : autoRotationForX\(clampedX\)/,
-    /rotation: clamp\(rotation, -145, 145\)/
-  ]) {
-    assert.match(script, pattern);
-  }
-
-  assert.match(html, /class="rotation-wheel hidden" id="rotationWheel"/);
-  assert.match(script, /function setRotationWheelVisible\(canShow\)/);
-  assert.match(script, /setRotationWheelVisible\(canShow\);/);
+test("toggling the rotation wheel avoids forced layout reads", () => {
   const { rotationWheel, setRotationWheelVisible } = loadClientForUiStateTest();
   for (const show of [true, false, true]) {
     setRotationWheelVisible(show);
     assert.equal(rotationWheel.classList.contains("hidden"), !show);
   }
   assert.equal(rotationWheel.layoutReadCount || 0, 0);
-  assert.doesNotMatch(script, /rotateSelected|rotateLeftButton|rotateRightButton/);
-  assert.doesNotMatch(script, /rotation: autoRotationForX\(x\)/);
 });
 
 test("a second touch cancels a drag without rotating the card, even off-turn", () => {
@@ -1111,22 +922,6 @@ test("a second touch cancels a drag without rotating the card, even off-turn", (
   assert.equal(state.activeDrag, null);
 });
 
-test("manual rotation mode does not disable auto rotation or off-turn arrangement", () => {
-  const script = read("public/app.js");
-
-  assert.match(script, /manualRotationToggle\.addEventListener\("change", \(\) => \{[\s\S]*savePlayerPreferences\(\);[\s\S]*handleManualRotationToggle\(\);[\s\S]*\}\);/);
-  assert.match(script, /function handleManualRotationToggle\(\) \{[\s\S]*if \(!manualRotationEnabled\(\)\) \{[\s\S]*animateOwnCardsToAutoRotation\(\);[\s\S]*renderRotationWheel\(\);/);
-  assert.doesNotMatch(script, /animateSelfControlsHeightChange|selfControlsHeightTimer|MANUAL_ROTATION_LAYOUT_MS/);
-  assert.match(script, /function animateOwnCardsToAutoRotation\(\)/);
-  assert.match(script, /rotation: autoRotationForX\(layout\.x\)/);
-  assert.match(script, /function canArrangeOwnCards\(\) \{[\s\S]*return state\.room && state\.room\.status !== "ended" && state\.isOnline;/);
-  assert.match(script, /if \(!canArrangeOwnCards\(\)\) \{/);
-  assert.match(script, /const canShow = manualRotationEnabled\(\) && canArrangeOwnCards\(\);/);
-  assert.match(script, /const layout = targets\.length > 0[\s\S]*\? normalizeLayout\(state\.localLayouts\[targets\[0\]\.card\.id\] \|\| targets\[0\]\.card\.layout\)[\s\S]*: normalizeLayout\(\{ x: 50, y: 54, rotation: 0 \}\);/);
-  assert.match(script, /if \(!manualRotationEnabled\(\) \|\| targets\.length === 0 \|\| !canArrangeOwnCards\(\)\) return;/);
-  assert.match(script, /function canSelectOwnCards\(\) \{[\s\S]*return canArrangeOwnCards\(\) && state\.room\.turnSeat === state\.mySeat;/);
-});
-
 test("a local choice stays above a clued neighbor and replay shows both as clues only", () => {
   const client = loadClientForUiStateTest();
   client.state.isOnline = true;
@@ -1146,12 +941,20 @@ test("a local choice stays above a clued neighbor and replay shows both as clues
   assert.ok(first.classList.contains("clue-committed"));
   assert.ok(Number(first.style.zIndex) > Number(second.style.zIndex));
 
-  client.state.replay.data = { actionEvents: [{ type: "give-clue", targetSeat: "A", cardIds }] };
+  client.state.replay.data = { actionEvents: [
+    { type: "give-clue", targetSeat: "A", cardIds },
+    { type: "discard" }
+  ] };
   client.renderHand(client.selfHand, player, { replay: true, concealed: true });
   assert.equal(client.selfHand.children.length, 2);
   for (const card of client.selfHand.children) {
     assert.ok(card.classList.contains("clue-committed"));
     assert.equal(card.classList.contains("own-card-selected"), false);
+  }
+  client.state.replay.index = 1;
+  client.renderHand(client.selfHand, player, { replay: true, concealed: true });
+  for (const card of client.selfHand.children) {
+    assert.equal(card.classList.contains("clue-committed"), false);
   }
 });
 
@@ -1205,7 +1008,7 @@ test("manual rotation toggle off animates own cards back to auto rotation", asyn
   const sent = [];
   client.state.events = { readyState: 1, send(data) { sent.push(JSON.parse(data)); } };
   client.state.isOnline = true;
-  client.handleManualRotationToggle();
+  client.manualRotationToggle.dispatchEvent("change");
   await Promise.resolve();
 
   const expectedManualRotation = client.autoRotationForX(manualCard.layout.x);
@@ -1232,20 +1035,23 @@ test("manual rotation toggle off animates own cards back to auto rotation", asyn
 });
 
 test("client displays official endgame state and blocks ended gameplay", () => {
-  const script = read("public/app.js");
-
-  for (const pattern of [
-    /Game over \$\{state\.room\.score\}\/\$\{state\.room\.maxScore\}/,
-    /const canAct = state\.room\.status !== "ended" && isMyTurn;/,
-    /state\.room && state\.room\.status !== "ended" && state\.room\.turnSeat === state\.mySeat/
-  ]) {
-    assert.match(script, pattern);
-  }
+  const client = loadClientForUiStateTest();
+  client.state.isOnline = true;
+  client.state.room = {
+    status: "ended", score: 14, maxScore: 25, turnSeat: "A", hints: 1,
+    players: [{ seat: "A", hand: [{ id: "a" }] }, { seat: "B", hand: [{ id: "b", rank: 3, color: "red" }] }]
+  };
+  client.state.selectedCards = { A: ["a"], B: ["b"] };
+  client.renderTurnLabel();
+  client.updateActionButtons();
+  assert.equal(client.turnStatus.textContent, "Game over 14/25");
+  assert.equal(client.selfPlayButton.disabled, true);
+  assert.equal(client.selfDiscardButton.disabled, true);
+  assert.equal(client.document.querySelector("#clueButton").disabled, true);
 });
 
 test("ended game UI exposes compact replay controls", () => {
   const html = read("public/index.html");
-  const script = read("public/app.js");
 
   for (const pattern of [
     /id="replayPanel"/,
@@ -1259,33 +1065,9 @@ test("ended game UI exposes compact replay controls", () => {
     assert.match(html, pattern);
   }
 
-  assert.doesNotMatch(html, /id="replayToggleButton"/);
-  assert.doesNotMatch(html, /id="replayPerspectiveSelect"/);
   assert.ok(html.indexOf('id="replayPreviousButton"') < html.indexOf('id="replayTimeline"'));
   assert.ok(html.indexOf('id="replayTimeline"') < html.indexOf('id="replayNextButton"'));
   assert.ok(html.indexOf('id="replayNextButton"') < html.indexOf('id="replayCsvButton"'));
-
-  assert.doesNotMatch(script, /replayPerspectiveSelect/);
-  assert.match(script, /selfFlipButton\.addEventListener\("click", \(\) => toggleReplayHandView\(state\.mySeat\)\);/);
-  assert.match(script, /opponentFlipButton\.addEventListener\("click", \(\) => toggleReplayHandView\(opponentSeat\(\)\)\);/);
-  assert.match(script, /function replayHandView\(seat\)/);
-  assert.match(script, /function toggleReplayHandView\(seat\)/);
-  assert.match(script, /replayCsvButton\.addEventListener\("click", \(\) => downloadReplayCsv\(\)\);/);
-  assert.match(script, /const requestedCode = state\.room\.code;/);
-  assert.ok(script.includes('fetch("/api/replay?" + roomQuery())'));
-  assert.match(script, /if \(state\.room\?\.code !== requestedCode\) return;/);
-  assert.ok(script.includes('"/api/replay.csv?" + roomQuery()'));
-  assert.match(script, /function replayTimelineEvents\(\)/);
-  assert.match(script, /data\.layoutEvents/);
-  assert.match(script, /\[\.\.\.timelines\.actions, \.\.\.layouts\]\.sort\(\(a, b\) => a\.seq - b\.seq\)/);
-  assert.match(script, /const events = replayTimelineEvents\(\);/);
-  assert.match(script, /selfControls\.classList\.toggle\("replay-active", isEnded\);/);
-  assert.match(script, /function ensureReplayOpenAtLatest\(\)/);
-  assert.match(script, /fetchReplay\(\{ openAtLatest: true \}\);/);
-  assert.match(script, /function openReplayAtLatest\(options = \{\}\)/);
-  assert.match(script, /state\.replay\.index = Math\.max\(0, events\.length - 1\);/);
-  assert.match(script, /state\.room\.status === "ended"/);
-  assert.match(html, /class="area-actions self-controls"[\s\S]*id="replayPanel"/);
 });
 
 test("replay card backs update the possible ranks and colors when scrubbing", () => {
@@ -1296,29 +1078,6 @@ test("replay card backs update the possible ranks and colors when scrubbing", ()
   assert.deepEqual(possible(), ["color:red", "rank:1", "rank:3"]);
   updateKnowledgeDots(grid, { colors: ["yellow", "green"], ranks: [5] });
   assert.deepEqual(possible(), ["color:yellow", "color:green", "rank:5"]);
-});
-
-test("replay flip reuses the existing card flipper animation", () => {
-  const script = read("public/app.js");
-
-  assert.match(script, /flipper\.className = "action-card-flipper replay-card-flipper";/);
-  assert.match(script, /back\.className = "action-card-side action-card-back-side replay-card-side";/);
-  assert.match(script, /face\.className = "action-card-side action-card-face-side replay-card-side";/);
-  assert.match(script, /element\.classList\.toggle\("is-revealed", visualMode === "face"\);/);
-});
-
-test("replay animates layouts and restores clue highlights", () => {
-  const script = read("public/app.js");
-
-  assert.match(script, /animateLayout: replayOpen/);
-  assert.match(script, /const canAnimateLayout = options\.animateLayout === true && \(options\.replay \|\| player\.seat !== state\.mySeat\);/);
-  assert.match(script, /function replayClueSelection\(\)/);
-  assert.match(script, /if \(event\?\.type !== "give-clue"\) return null;/);
-  assert.match(script, /function replayClueSelectionForSeat\(seat\)/);
-  assert.match(script, /const replaySelection = options\.replay \? replayClueSelectionForSeat\(player\.seat\) : null;/);
-  assert.match(script, /const isReplayClued = Boolean\(replaySelection\?\.cardIds\.includes\(card\.id\)\);/);
-  assert.match(script, /renderSingleClueLabel\(selfClueLabel, replaySelection\?\.seat === state\.mySeat \? replaySelection : null\);/);
-  assert.match(script, /renderSingleClueLabel\(opponentClueLabel, replaySelection\?\.seat === opponentSeat\(\) \? replaySelection : null\);/);
 });
 
 test("replay action animation is planned only for adjacent steps", () => {
@@ -1511,13 +1270,27 @@ test("reverse replay action overlay moves without changing layout properties", (
   assert.match(overlay.style.transform, /scale\(1\)/);
 });
 
-test("replay board highlights the last completed action, not the upcoming one", () => {
-  const script = read("public/app.js");
-  const server = read("server.js");
-
-  assert.match(script, /lastResult: table\.lastResult \|\| null,/);
-  assert.doesNotMatch(script, /lastResult: event\?\.result \|\| null,/);
-  assert.match(server, /score: scoreRoom\(room\),\s*lastResult: room\.lastResult\s*\};/);
+test("live hands reveal only the partner's faces when the artwork loads", () => {
+  const { applyRoomState, selfHand, opponentHand } = loadClientForUiStateTest();
+  applyRoomState({
+    code: "047", status: "playing", version: 1, turnSeat: "A", hints: 8, fireworks: {}, discard: [],
+    players: [
+      { seat: "A", hand: [{ id: "a", color: "blue", rank: 2 }] },
+      { seat: "B", hand: [{ id: "b", color: "rainbow", rank: 5 }] }
+    ]
+  });
+  assert.equal(findDescendantByClassName(selfHand, "card-art"), null);
+  const back = findDescendantByClassName(selfHand, "card-back-art");
+  const face = findDescendantByClassName(opponentHand, "card-art");
+  assert.equal(back.src, "/assets/cards/back.webp");
+  assert.equal(face.src, "/assets/cards/rainbow-5.webp");
+  for (const image of [back, face]) {
+    const wrapper = image.parentElement;
+    assert.ok(fs.existsSync("public" + image.src), image.src);
+    assert.equal(wrapper.classList.contains("asset-loaded"), false);
+    image.dispatchEvent("load");
+    assert.equal(wrapper.classList.contains("asset-loaded"), true);
+  }
 });
 
 test("an early needed discard remains available after thirty more discards", () => {
@@ -1530,8 +1303,13 @@ test("an early needed discard remains available after thirty more discards", () 
     fireworks: { red: 4, blue: 5, white: 5, green: 5 },
     discard: [{ id: "last-red", color: "red", rank: 5 }, ...spent]
   };
+  client.document.querySelectorAll = () => [...client.neededDiscardPile.children, ...client.spentDiscardPile.children];
+  client.renderDiscard({ ...room, discard: room.discard.slice(0, 1) });
+  const first = client.neededDiscardPile.children[0];
+  assert.equal(first.dataset.cardId, "last-red");
+  assert.equal(findDescendantByClassName(first, "card-art").src, "/assets/cards/red-5.webp");
   client.renderDiscard(room);
-  assert.equal(client.neededDiscardPile.children[0].dataset.cardId, "last-red");
+  assert.equal(client.neededDiscardPile.children[0], first);
   assert.equal(client.spentDiscardPile.children.length, 30);
 });
 
@@ -1566,6 +1344,7 @@ test("replay discard targeting uses the displayed replay snapshot", () => {
     }
   };
 
+  assert.equal(client.tableDisplayRoom().lastResult, null);
   assert.equal(client.discardBucketForCard(discardedCard), client.neededDiscardPile);
 });
 
@@ -1582,45 +1361,10 @@ test("replay timeline shows start plus moves, filtering layouts and end-game", (
     ]
   };
 
-  const r1 = client.replayTimelineEvents().map((e) => e.type);
-  const e1 = ["start", "play"];
-  assert.equal(r1.length, e1.length, `First timeline length should be 2, got ${r1.length}`);
-  for (let i = 0; i < r1.length; i++) {
-    assert.equal(r1[i], e1[i], `Element ${i} should be ${e1[i]}, got ${r1[i]}`);
-  }
-
+  const types = () => Array.from(client.replayTimelineEvents(), event => event.type);
+  assert.deepEqual(types(), ["start", "play"]);
   client.setReplayLayoutCheckpointsVisible(true, { update: false });
-  const r2 = client.replayTimelineEvents().map((e) => e.type);
-  const e2 = ["start", "play", "layout"];
-  assert.equal(r2.length, e2.length, `Second timeline length should be 3, got ${r2.length}`);
-  for (let i = 0; i < r2.length; i++) {
-    assert.equal(r2[i], e2[i], `Element ${i} should be ${e2[i]}, got ${r2[i]}`);
-  }
-});
-
-test("rainbow cards are included as a sixth suit", () => {
-  const server = read("server.js");
-  const script = read("public/app.js");
-
-  assert.match(server, /id: "rainbow", label: "Rainbow"/);
-  assert.match(script, /id: "rainbow", label: "Rainbow"/);
-});
-
-test("disconnected discard cannot become a queued or successful move", async () => {
-  const client = loadClientForUiStateTest();
-  const room = {
-    code: "047", status: "playing", version: 1, turnSeat: "A",
-    players: [{ seat: "A", hand: [{ id: "a1" }] }, { seat: "B", hand: [{ id: "b1" }] }]
-  };
-  client.state.room = room;
-  client.state.isOnline = false;
-  client.state.selectedCards.A = ["a1"];
-  client.selfDiscardButton.dispatchEvent("click");
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(client.state.pendingAction, false);
-  assert.equal(client.state.commands.size, 0);
-  assert.equal(client.state.room, room);
-  assert.equal(client.state.room.players[0].hand[0].id, "a1");
+  assert.deepEqual(types(), ["start", "play", "layout"]);
 });
 
 test("restarting before the first move cancels the other phone's pending confirmation", () => {

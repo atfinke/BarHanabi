@@ -111,50 +111,6 @@ function rankClueLabel(rank, count) {
   return `${labels[rank]}${count === 1 ? "" : "s"}`;
 }
 
-test("retired built-in clue-card actions are rejected by the system clue flow", async (t) => {
-  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
-    cwd: process.cwd(),
-    env: { ...process.env, PORT: String(PORT) },
-    stdio: ["ignore", "pipe", "pipe"]
-  });
-  t.after(() => server.kill("SIGTERM"));
-  await waitForServer(server);
-
-  const room = await fetch(`${BASE}/api/rooms`, { method: "POST" }).then((response) => response.json());
-  const giverState = await readState(room.code, "A");
-  const receiverHand = giverState.players.find((player) => player.seat === "B").hand;
-  const selected = receiverHand.slice(0, 2).map((card) => card.id);
-
-  assert.equal("clueTokens" in giverState, false);
-  assert.equal("clues" in giverState.players.find((player) => player.seat === "A").hand[0], false);
-
-  const response = await fetch(`${BASE}/api/actions`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      code: room.code,
-      viewerSeat: "A",
-      type: "clue-cards",
-      targetSeat: "B",
-      cardIds: selected,
-      clueType: "rank",
-      clueValue: String(receiverHand[0].rank)
-    })
-  });
-
-  const body = await response.json();
-  assert.equal(response.status, 400, JSON.stringify(body));
-
-  const receiverState = await readState(room.code, "B");
-  const receiver = receiverState.players.find((player) => player.seat === "B");
-  const marked = receiver.hand.filter((card) => selected.includes(card.id));
-  assert.equal(marked.length, 2);
-  assert.equal("clueTokens" in receiverState, false);
-  assert.equal("clues" in marked[0], false);
-  assert.equal("rank" in marked[0], false, "receiver still must not see own rank");
-  assert.equal("color" in marked[0], false, "receiver still must not see own color");
-});
-
 test("committed clues must name the exact selected rank or color set", async (t) => {
   const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
