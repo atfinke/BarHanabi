@@ -9,6 +9,7 @@
   let context;
   let lastPick = -Infinity;
   let lastPulse = -Infinity;
+  const quietEffects = matchMedia("(prefers-reduced-motion: reduce)");
   const canVibrate = typeof navigator.vibrate === "function" && matchMedia("(pointer: coarse)").matches;
   haptics.parentElement.hidden = !canVibrate;
   sound.parentElement.hidden = !Audio;
@@ -127,7 +128,10 @@
       brush(11, .7, 7, 780, 3900, .21);
       if (name === "five") {
         brush(24, 32, 92, 520, 3300, .17);
-        embers(43, 412, 32, .19);
+        // A soft low pair under the bright crackle at the two rings.
+        knock(24, 150, 48, .095);
+        knock(76, 102, 58, .064);
+        embers(43, 412, 32, .175);
       }
     } else if (name === "discard") {
       brush(0, .8, 13, 390, 2900, .37);
@@ -183,7 +187,7 @@
   });
   document.querySelector("#resultSheet")?.addEventListener("close", hush);
 
-  function play(name) {
+  function play(name, pan = 0) {
     if (document.hidden || (!durations[name] && !buffers.has(name))) return;
     const now = performance.now();
     if (name === "pick") {
@@ -208,7 +212,14 @@
     const gain = context.createGain();
     voices.set(source, gain);
     source.connect(gain);
-    gain.connect(context.destination);
+    if (pan && context.createStereoPanner) {
+      const panner = context.createStereoPanner();
+      panner.pan.value = pan;
+      gain.connect(panner);
+      panner.connect(context.destination);
+    } else {
+      gain.connect(context.destination);
+    }
     source.start();
   }
   for (const input of [sound, haptics]) {
@@ -231,8 +242,9 @@
 
   // Transform the point and its tapered tail as one. A completed suit
   // needs a fast launch to clear the card before the trail burns out.
-  function launchSpark(layer, { x, y, startX = 0, fall, duration, delay, color, burst = false }) {
+  function launchSpark(layer, { x, y, startX = 0, fall, duration, delay, color, inner, burst = false }) {
     const spark = document.createElement("i");
+    if (inner) spark.className = "ember";
     if (color) spark.style.color = color;
     layer.append(spark);
     const frames = [];
@@ -241,7 +253,7 @@
       const u = 1 - t;
       const p = burst ? 1 - .55 * u ** 12 - .45 * u ** 3 : 1 - u ** 4;
       const tangent = burst ? 6.6 * u ** 11 + 1.35 * u ** 2 : 4 * u ** 3;
-      const tail = .14 + 1.3 * u ** 3;
+      const tail = burst ? .14 + 1.85 * u ** 1.7 : .14 + 1.3 * u ** 3;
       const dx = startX + x * p, dy = y * p + fall * t * t;
       // Unwrap the rear-facing streak as its tip passes the apex.
       const angle = Math.atan2(y * tangent + 2 * fall * t, x * tangent);
@@ -261,25 +273,28 @@
     const radiusX = Math.min(width * 1.2, spacing - width / 2 - 2);
     const radiusY = width * 1.24;
     const rainbow = slot.dataset.fireworkColor === "rainbow";
-    const count = 24;
-    for (let i = 0; i < count; i++) {
-      // Mirror the timing in all four quadrants. Half a step keeps the
-      // top pair clear of the last-play marker.
-      const turn = (i + .5) / count;
-      const angle = turn * 2 * Math.PI;
-      const spoke = i % (count / 2);
-      const pair = Math.min(spoke, count / 2 - 1 - spoke);
-      const variation = (pair * 7 % 5) / 4;
-      const reach = 1 - variation * .055;
-      launchSpark(layer, {
-        burst: true,
-        x: Math.sin(angle) * radiusX * reach,
-        y: -Math.cos(angle) * radiusY * reach,
-        fall: width * .14,
-        duration: duration * (.94 - variation * .075),
-        delay: 8 * variation,
-        color: rainbow ? "hsl(" + 360 * turn + " 95% 70%)" : null
-      });
+    for (const count of [24, 12]) {
+      const inner = count === 12;
+      for (let i = 0; i < count; i++) {
+        // Mirror the timing in all four quadrants. Half a step keeps the
+        // top pair clear of the last-play marker.
+        const turn = (i + .5) / count;
+        const angle = turn * 2 * Math.PI;
+        const spoke = i % (count / 2);
+        const pair = Math.min(spoke, count / 2 - 1 - spoke);
+        const variation = (pair * 7 % 5) / 4;
+        const reach = (inner ? .87 : 1) * (1 - variation * .055);
+        launchSpark(layer, {
+          burst: true,
+          x: Math.sin(angle) * radiusX * reach,
+          y: -Math.cos(angle) * radiusY * reach,
+          fall: width * .14,
+          duration: duration * ((inner ? .68 : .94) - variation * .075),
+          delay: (inner ? 56 : 0) + 8 * variation,
+          color: rainbow ? "hsl(" + 360 * turn + " 95% 70%)" : null,
+          inner
+        });
+      }
     }
   }
 
@@ -323,7 +338,7 @@
   function strike(slot, bomb, overlay) {
     if (!enabled(slot)) return;
     const edge = overlay.getBoundingClientRect().top - slot.getBoundingClientRect().top;
-    spray(slot, true, Math.max(2, edge + 2));
+    if (!quietEffects.matches) spray(slot, true, Math.max(2, edge + 2));
     bomb.parentElement.animate([
       { transform: "none" }, { transform: "scale(1.09)", offset: .19 }, { transform: "none" }
     ], { duration: 305, easing: "ease-out" });
@@ -333,7 +348,7 @@
   function burst(slot) {
     if (!enabled(slot)) return;
     glint(slot);
-    return spray(slot, false);
+    if (!quietEffects.matches) return spray(slot, false);
   }
 
   window.tableFeedback = { play, burst, strike, glint };

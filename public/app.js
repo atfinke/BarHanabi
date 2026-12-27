@@ -1835,6 +1835,10 @@ function finishReplayActionFlight(key) {
   unhideReplayActionDestination(animation.destElement);
   gameView.dataset.replayAction = "idle";
   if (animation.awaitingStrike && state.room) renderTableControls(tableDisplayRoom());
+  if (animation.direction === "forward" && animation.result.type === "firework") {
+    if (animation.result.rank === 5) window.tableFeedback?.burst?.(animation.destElement);
+    else window.tableFeedback?.glint?.(animation.destElement);
+  }
   if (animation.result.type === "firework" && state.room) renderDiscard(tableDisplayRoom(), true);
   if (animation.drawCard && state.room) {
     animateReplayReplacementDraw(animation.key, animation.drawSeat, animation.drawCard);
@@ -3743,7 +3747,9 @@ function finishActionOverlay(animation, overlay) {
     if (!state.room) return;
     const result = animation.result;
     const sound = landingSound(result);
-    window.tableFeedback?.play(sound);
+    const lane = state.room.colors.findIndex(color => color.id === result.card.color);
+    const pan = result.type === "firework" ? .24 * (2 * lane / (state.room.colors.length - 1) - 1) : 0;
+    window.tableFeedback?.play(sound, pan);
     if (sound === "land") window.tableFeedback?.glint?.(animation.destElement);
     const burst = sound === "five" && window.tableFeedback?.burst(animation.destElement);
     if (state.room.status === "ended") {

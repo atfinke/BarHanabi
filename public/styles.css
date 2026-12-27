@@ -824,6 +824,18 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   to { transform: translateX(65%); opacity: 0; }
 }
 
+/* A completed suit catches the light at the same point as its sparks. */
+.firework[data-rank="5"] .firework-card-slot.landed .firework-card::after {
+  inset: 0;
+  background: radial-gradient(circle closest-side, #fff 0%, #fff9dcab 34%, #fff7c844 67%, transparent);
+  animation: burst-light 255ms ease-out;
+}
+@keyframes burst-light {
+  from { transform: scale(.25); opacity: 0; }
+  19% { transform: scale(.92); opacity: .83; }
+  to { transform: scale(2.15); opacity: 0; }
+}
+
 /* Two independent layers. Their transitions reverse from the current pose
    when a clue is edited or a choice changes before the first lift settles. */
 .choice-mark, .clue-mark {
@@ -1716,7 +1728,8 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   background: linear-gradient(90deg, transparent, currentColor 62%, #fff4be);
   border-radius: 100%;
 }
-.crown i:nth-child(3n) { color: #ffca80; }
+.crown i.ember { color: #ffca80; height: 1px; }
+.crown i:not(.ember)::after { background: color-mix(in srgb, currentColor 70%, #fff9dc); }
 .stack-flash i::after {
   content: "";
   position: absolute;
