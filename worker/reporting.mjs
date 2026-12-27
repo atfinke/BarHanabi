@@ -51,6 +51,8 @@ export async function recordLobby(db) {
 export async function pruneReports(db) {
   await db.batch([
     db.prepare("DELETE FROM deals WHERE created < unixepoch('now','-365 days')*1000"),
+    db.prepare(`UPDATE deals SET counts=json_remove(counts, '$.trace', '$.arrivals')
+      WHERE created < unixepoch('now','-35 days')*1000 AND json_type(counts, '$.trace') IS NOT NULL`),
     db.prepare("DELETE FROM lobby WHERE day < date('now','-365 days')")
   ]);
 }

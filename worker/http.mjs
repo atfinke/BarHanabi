@@ -9,6 +9,17 @@ export function json(data, status = 200, extra = {}) {
 }
 export function failure(status, error) { return json({ error }, status); }
 
+// Optional, untrusted attribution. Neither field confers access to anything.
+const portfolioSources = new Set(["github", "google", "linkedin", "hackernews", "other", "unknown"]);
+export function arrival(request) {
+  const source = request.headers.get("x-portfolio-source");
+  const profile = request.headers.get("x-hanabi-profile");
+  return {
+    source: portfolioSources.has(source) ? source : null,
+    profile: /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(profile) ? profile : null
+  };
+}
+
 function cookieKey(code) {
   return "__Host-hanabi-" + code;
 }

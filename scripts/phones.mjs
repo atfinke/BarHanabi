@@ -47,12 +47,15 @@ try {
   await migrate(mf);
   const a = await phone(375, 667);
   const b = await phone(430, 932);
-  await a.goto(origin);
+  await a.goto(origin + "/?via=portfolio&src=github");
+  assert.equal(a.url(), origin + "/");
   await a.tap("#createRoomButton");
   await a.waitForFunction(() => state.isOnline && state.mySeat === "A");
   const invite = a.url();
   assert.match(invite, /\/join\/\d{3}\/[\da-f]{12}$/);
   await b.goto(invite);
+  await b.locator(".stats-note summary").tap();
+  await b.uncheck("#repeatPlay");
   await b.tap("#inviteButton");
   await b.waitForFunction(() => state.isOnline && state.mySeat === "B");
   await a.waitForFunction(() => state.room.presence.B);
@@ -90,6 +93,13 @@ try {
   }
   await a.tap("#selfDiscardButton");
   await b.waitForFunction(() => state.room.discard.length === 1 && state.room.turnSeat === "B");
+  const store = await mf.unsafeGetDurableObjectStorage("bar-hanabi", "HanabiRoom", { name: invite.split("/")[4] });
+  const [{ data }] = await store.exec("SELECT data FROM current");
+  const { arrivals, trace } = JSON.parse(data).metrics.counts;
+  assert.equal(arrivals.A.source, "github");
+  assert.ok(arrivals.A.profile);
+  assert.deepEqual(arrivals.B, { source: null, profile: null });
+  assert.deepEqual(trace.map(t => t.action), ["discard"]);
   if (lagMs) {
     await a.waitForFunction(() => state.isOnline && state.room.discard.length === 1 && state.commands.size === 0);
     assert.ok(lostReceipt);

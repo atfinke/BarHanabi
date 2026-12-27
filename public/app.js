@@ -377,6 +377,42 @@ window.addEventListener("online", () => {
 applyPlayerPreferences(loadPlayerPreferences());
 
 const invitePath = /^\/join(?:\/|$)/.test(window.location.pathname);
+const attribution = new URLSearchParams(window.location.search);
+let source = null;
+if (!invitePath && attribution.get("via") === "portfolio") {
+  const value = attribution.get("src");
+  source = ["github", "google", "linkedin", "hackernews", "other"].includes(value) ? value : "unknown";
+  replaceGameUrl("/");
+}
+
+const profileKey = "barHanabiVisits";
+const repeatPlay = document.querySelector("#repeatPlay");
+try { repeatPlay.checked = localStorage.getItem(profileKey) !== "off"; }
+catch { repeatPlay.checked = false; }
+repeatPlay.addEventListener("change", () => {
+  try {
+    if (repeatPlay.checked) localStorage.removeItem(profileKey);
+    else localStorage.setItem(profileKey, "off");
+  } catch { repeatPlay.checked = false; }
+});
+
+// Attach only to first-party seat requests. There is no background beacon.
+function arrivalHeaders() {
+  const headers = source ? { "x-portfolio-source": source } : {};
+  if (!repeatPlay.checked) return headers;
+  try {
+    const saved = localStorage.getItem(profileKey);
+    if (saved === "off") return headers;
+    let profile = JSON.parse(saved);
+    if (!profile || !(profile.expires > Date.now()) || !/^[0-9a-f-]{36}$/.test(profile.id)) {
+      profile = { id: crypto.randomUUID(), expires: Date.now() + 90 * 86400000 };
+      localStorage.setItem(profileKey, JSON.stringify(profile));
+    }
+    headers["x-hanabi-profile"] = profile.id;
+  } catch { /* Playing does not depend on local storage. */ }
+  return headers;
+}
+
 if (invitePath) {
   const match = /^\/join\/(\d{3})\/([0-9a-f]{12})\/?$/.exec(window.location.pathname);
   prepareInvite(match?.[1], match?.[2]);
@@ -505,6 +541,7 @@ async function enterRoom(code, options = {}) {
     const query = new URLSearchParams({ code: room.code, roomId: room.roomId, tag: room.inviteTag });
     const claim = await request("/api/claim?" + query, { method: "POST" });
     state.mySeat = claim.seat;
+    source = null;
   } catch (error) {
     leaveRoom(error.message);
     return;
@@ -977,7 +1014,8 @@ function applyRoomState(nextRoom) {
 async function request(url, options = {}) {
   const response = await fetch(url, {
     headers: {
-      "content-type": "application/json"
+      "content-type": "application/json",
+      ...(options.method === "POST" ? arrivalHeaders() : {})
     },
     ...options,
     body: options.body ? JSON.stringify(options.body) : undefined
