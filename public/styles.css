@@ -112,6 +112,13 @@ button:active:not(:disabled) { transform: scale(.975); }
   align-content: center;
   justify-items: center;
   row-gap: clamp(22px, 5svh, 48px);
+  transition: opacity 110ms ease-out, display 110ms allow-discrete;
+}
+.setup.hidden {
+  position: fixed;
+  min-height: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 .setup-title { text-align: center; width: 100%; }
 .setup-title picture { position: relative; }
@@ -220,6 +227,7 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
+  transition: opacity 160ms ease-out;
   gap: var(--gutter);
   min-height: 490px;
   height: 100%;
@@ -227,6 +235,7 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
+@starting-style { .game:not(.hidden) { opacity: 0; } }
 .game::before {
   content: "";
   position: absolute;
@@ -931,11 +940,6 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   opacity: 0;
 }
 
-.table-card.card-exiting {
-  animation: card-exit-up 260ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
-  pointer-events: none;
-}
-
 .game[data-replay="open"] .table-card {
   pointer-events: none;
   -webkit-perspective: 900px;
@@ -1034,21 +1038,6 @@ h1 { font-size: clamp(44px, 13vw, 68px); letter-spacing: -.046em; font-weight: 8
   to {
     opacity: 1;
     transform: var(--card-transform);
-  }
-}
-
-@keyframes card-exit-up {
-  from {
-    opacity: 1;
-    transform: var(--card-transform);
-  }
-  to {
-    opacity: 0;
-    transform: translate3d(
-      calc(var(--card-layout-x, 0px) - 50%),
-      calc(var(--card-layout-y, 0px) - 190px),
-      0
-    ) rotate(var(--card-layout-rotation, 0deg)) scale(0.92);
   }
 }
 
@@ -1624,7 +1613,7 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   object-position: center 55%;
   mask-image: linear-gradient(black 80%, transparent);
 }
-#resultSheet[data-outcome="perfect"][open] .festival {
+#resultSheet[data-outcome="perfect"] .festival {
   animation: panorama 2100ms cubic-bezier(.19,.7,.22,1) both;
 }
 @keyframes panorama { from { transform: scale(1.1); } to { transform: scale(1); } }

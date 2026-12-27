@@ -718,6 +718,14 @@ function switchSeat(nextSeat) {
   if (state.room) {
     rememberSeatForRoom(state.roomId, state.mySeat);
     connectEvents(state.room.code);
+    // The previous stream cannot supply the new opponent's faces. Deal both
+    // hands from the first snapshot for this seat instead of flashing backs.
+    if (!replayIsOpen()) {
+      state.hasRenderedRoom = false;
+      opponentHand.replaceChildren();
+      selfHand.replaceChildren();
+      return;
+    }
   }
   render();
 }
@@ -743,12 +751,28 @@ function leaveRoom(message) {
   closeClueChooserImmediately();
   closeDeckReveal({ immediate: true });
   closeSettingsPopover();
+  setupView.inert = false;
   setupView.classList.remove("hidden");
   gameView.classList.add("hidden");
   if (window.location.hash) {
     window.history.replaceState(null, "", window.location.pathname);
   }
   showToast(message);
+}
+
+function showFirstDeal() {
+  // Preserve the lobby's last frame during the crossfade. The desktop shell
+  // changes size as soon as the game becomes visible.
+  const { left, top, width, height } = setupView.getBoundingClientRect();
+  Object.assign(setupView.style, {
+    left: left + "px", top: top + "px", width: width + "px", height: height + "px"
+  });
+  setupView.inert = true;
+  setupView.classList.add("hidden");
+  gameView.classList.remove("hidden");
+  afterTransitions(setupView, () => {
+    Object.assign(setupView.style, { left: "", top: "", width: "", height: "" });
+  });
 }
 
 function connectEvents(code) {
@@ -763,10 +787,7 @@ function connectEvents(code) {
     if (event.target !== state.events) return;
     // Keep the lobby visible until we have an actual deal for this seat.
     const firstDeal = !state.room;
-    if (firstDeal) {
-      setupView.classList.add("hidden");
-      gameView.classList.remove("hidden");
-    }
+    if (firstDeal) showFirstDeal();
     applyRoomState(JSON.parse(event.data));
     // Wait for the current turn before enabling actions or resending a draft.
     if (!state.isOnline) {
@@ -1086,6 +1107,11 @@ function renderTableControls(tableRoom) {
     return;
   }
   updateDeckRevealState(state.room);
+  if (state.room.status === "ended" && !replayIsOpen() && !state.replay.failed) {
+    // Keep the last turn in place while the score sheet covers the table.
+    renderTableStats(tableRoom);
+    return;
+  }
   const mine = state.room.turnSeat === state.mySeat;
   renderTurnLabel();
   gameView.dataset.turn = state.room.status === "ended" ? "ended" : mine ? "mine" : "theirs";
@@ -1250,8 +1276,8 @@ function showResult() {
 
 function renderReplayPanel() {
   const isEnded = state.room.status === "ended";
-  if (isEnded && liveActionAnimationActive()) return;
   const showFinal = isEnded && (replayIsOpen() || state.replay.failed);
+  if (isEnded && (liveActionAnimationActive() || !showFinal)) return;
   finalLink.classList.toggle("hidden", !showFinal);
   roomCodeLabel.classList.toggle("hidden", showFinal);
   if (showFinal) {
@@ -1338,20 +1364,26 @@ function ensureReplayOpenAtLatest() {
   }
 
   if (liveActionAnimationActive()) return;
-  openReplayAtLatest({ update: false });
+  openReplayAtLatest();
 }
 
 function openReplayAtLatest(options = {}) {
   const events = replayTimelineEvents();
   if (events.length === 0) return;
 
-  state.replay.isOpen = true;
-  state.replay.index = Math.max(0, events.length - 1);
-  state.replay.autoOpenedCode = state.room?.code || null;
-  if (options.showScore !== false) showResult();
-  if (options.update !== false) {
+  const replay = state.replay;
+  replay.autoOpenedCode = state.room?.code || null;
+  const reveal = () => {
+    if (state.replay !== replay) return;
+    replay.isOpen = true;
+    state.replay.index = Math.max(0, events.length - 1);
     render();
-  }
+  };
+  if (options.showScore === false) return reveal();
+  // Avoid a single bright frame of replay controls and knowledge dots on
+  // impact. A quick dismissal also settles the opening transitions.
+  showResult();
+  afterTransitions(resultSheet, reveal);
 }
 
 async function fetchReplay(options = {}) {
@@ -1374,9 +1406,6 @@ async function fetchReplay(options = {}) {
       openReplayAtLatest({ showScore: false });
     } else if (options.openAtLatest) {
       ensureReplayOpenAtLatest();
-      if (replayIsOpen()) {
-        render();
-      }
     }
   } catch (error) {
     if (replay === state.replay && state.room?.code === requestedCode) {
@@ -3626,6 +3655,16 @@ function landingSound(result) {
   return result.card.rank === 5 ? "five" : "land";
 }
 
+function waitForLanding(landing) {
+  state.finale = landing;
+  landing.catch(() => {}).then(() => {
+    if (state.finale !== landing) return;
+    state.finale = null;
+    ensureReplayOpenAtLatest();
+    render();
+  });
+}
+
 function finishActionOverlay(animation, overlay) {
   if (!overlay.isConnected) return;
   overlay.remove();
@@ -3640,14 +3679,11 @@ function finishActionOverlay(animation, overlay) {
     window.tableFeedback?.play(sound);
     if (sound === "land") window.tableFeedback?.glint?.(animation.destElement);
     const burst = sound === "five" && window.tableFeedback?.burst(animation.destElement);
-    if (burst && state.room.endReason === "perfect") {
-      state.finale = burst;
-      burst.then(() => {
-        if (state.finale !== burst) return;
-        state.finale = null;
-        ensureReplayOpenAtLatest();
-        render();
-      });
+    if (state.room.status === "ended") {
+      // Let the final card settle before the backdrop starts dimming the table.
+      const landing = burst || animation.destElement.getAnimations?.({ subtree: true })
+        .find(effect => effect.animationName === "land")?.finished;
+      if (landing) waitForLanding(landing);
     }
     renderTableControls(tableDisplayRoom());
     renderDiscard(tableDisplayRoom());

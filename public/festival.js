@@ -338,8 +338,24 @@
     });
     sync();
   }
-  new MutationObserver(sync).observe(setup, { attributes: true, attributeFilter: ["class"] });
-  results.addEventListener("close", sync);
+  // Hold the last painted sky while its host fades away. Stop all cues
+  // immediately and ignore stale cleanup if a new sky has already opened.
+  function fadeSky(host) {
+    const closing = playing;
+    if (closing?.host !== host) return sync();
+    closing.pause();
+    const exit = host.getAnimations?.() || [];
+    Promise.allSettled(exit.map(effect => effect.finished)).then(() => {
+      if (playing === closing) sync();
+    });
+  }
+  new MutationObserver(() => {
+    if (setup.classList.contains("hidden")) fadeSky(setup);
+    else sync();
+  }).observe(setup, { attributes: true, attributeFilter: ["class"] });
+  results.addEventListener("close", () => {
+    if (!results.open) fadeSky(results);
+  });
   document.addEventListener("visibilitychange", () => document.hidden ? playing?.pause() : playing?.resume());
   window.festival = { finale };
   sync();
