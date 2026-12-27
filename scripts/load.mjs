@@ -68,7 +68,7 @@ async function simulate(origin, index) {
   const restored = await timed("reconnect", () => connect(origin, room, "A"));
   opens++;
   assert.equal(restored.room.status, "ended");
-  const store = await mf.unsafeGetDurableObjectStorage("bar-hanabi-preview", "HanabiRoom", { name: room.code });
+  const store = await mf.unsafeGetDurableObjectStorage("bar-hanabi", "HanabiRoom", { name: room.code });
   const [row] = await store.exec("SELECT count(*) AS n, sum(length(event)) AS bytes FROM history");
   assert.equal(row.n, 45);
   results.privateBytes.push(row.bytes);

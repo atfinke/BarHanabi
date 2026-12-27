@@ -54,7 +54,7 @@ async function route(request, env, ctx) {
       const step = 10 * engine.randomInt(100) + [1,3,7,9][engine.randomInt(4)];
       for (let i = 0; i < 12; i++) {
         const code = String((start + i * step) % 1000).padStart(3, "0");
-        const result = await rooms.getByName(code).create(code, settings, url.origin);
+        const result = await rooms.getByName(code).create(code, settings);
         if (result) return result;
       }
       return failure(503, "No game code available. Try again.");
@@ -67,10 +67,8 @@ async function route(request, env, ctx) {
   if (!["GET", "HEAD"].includes(request.method)) return failure(405, "Method not allowed.");
   const { renderPage, discoveryFile } = site.siteFor(env.PUBLIC_ORIGIN);
   const discovery = discoveryFile(path);
-  const preview = env.STAGE !== "live";
   if (discovery) {
-    const value = preview && path === "/robots.txt" ? "User-agent: *\nDisallow: /\n" : discovery[1];
-    return new Response(value, { headers: { "content-type": discovery[0] + "; charset=utf-8" } });
+    return new Response(discovery[1], { headers: { "content-type": discovery[0] + "; charset=utf-8" } });
   }
   const invite = /^\/join(?:\/|$)/.test(path);
   if (invite || path === "/" || path === "/index.html") {
@@ -79,7 +77,7 @@ async function route(request, env, ctx) {
     if (path === "/" && request.method === "GET") ctx.waitUntil(recordLobby(env.REPORTS));
     const html = renderPage(await template.text(), path);
     return new Response(request.method === "HEAD" ? null : html, { headers: {
-      ...((invite || preview) ? privateHeaders : {}),
+      ...(invite ? privateHeaders : {}),
       "cache-control": "no-store", "content-type": "text/html; charset=utf-8",
       "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
       "x-frame-options": "SAMEORIGIN"

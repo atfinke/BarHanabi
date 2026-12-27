@@ -452,7 +452,7 @@ test("both room controls share directly, ignore repeated taps and cancellation, 
     },
     clipboard: { writeText: async (text) => copies.push(text) }
   };
-  const client = loadClientForUiStateTest({ navigator: browser, search: "?debug=true" });
+  const client = loadClientForUiStateTest({ navigator: browser });
   Object.assign(client.state, {
     room: { status: "playing" }, currentCode: "047", inviteTag: "1200cafeba10",
     roomId: "private", mySeat: "A", isOnline: true
@@ -533,27 +533,6 @@ test("room shows a code while waiting and distinguishes partner absence from a l
   client.setConnection(true);
   assert.equal(client.turnStatus.textContent, "Their final turn");
   assert.equal(client.roomCodeLabel.dataset.presence, "away");
-});
-
-test("only local debug=true enables seat changes from Settings, double tap or keyboard", () => {
-  const publicClient = loadClientForUiStateTest({ search: "?debug=true", hostname: "hanabi.andrewfinke.com" });
-  assert.equal(publicClient.document.querySelector("#switchSeatButton").hidden, true);
-  for (const search of ["", "?debug=false", "?debug", "?debug=true"]) {
-    const enabled = search === "?debug=true";
-    for (const route of ["settings", "double tap", "keyboard"]) {
-      const { document, state, turnStatus } = loadClientForUiStateTest({ search });
-      state.room = { status: "playing" };
-      const button = document.querySelector("#switchSeatButton");
-      const sheet = document.querySelector("#confirmSheet");
-      sheet.showModal = () => { sheet.open = true; };
-      assert.equal(button.hidden, !enabled);
-      if (route === "settings") button.dispatchEvent("click");
-      if (route === "double tap") turnStatus.dispatchEvent({ type: "click", detail: 2, preventDefault() {} });
-      if (route === "keyboard") turnStatus.dispatchEvent({ type: "keydown", key: "Enter", preventDefault() {} });
-      assert.equal(Boolean(sheet.open), enabled, search + " " + route);
-      assert.equal(state.mySeat, "A");
-    }
-  }
 });
 
 test("color clues require all matches including rainbows and an available hint", () => {

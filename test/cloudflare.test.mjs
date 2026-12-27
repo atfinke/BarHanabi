@@ -16,7 +16,7 @@ async function start(t) {
     app.origin = (await app.mf.ready).origin;
     app.db = await migrate(app.mf);
   };
-  app.storage = (name) => app.mf.unsafeGetDurableObjectStorage("bar-hanabi-preview", "HanabiRoom", { name });
+  app.storage = (name) => app.mf.unsafeGetDurableObjectStorage("bar-hanabi", "HanabiRoom", { name });
   t.after(async () => {
     await app.mf.dispose();
     await rm(root, { recursive: true, force: true });

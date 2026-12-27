@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import engine from "../server.js";
 import analytics from "../analytics.js";
-import { authenticatedSeat, failure, json, local, privateHeaders, seatCookie } from "./http.mjs";
+import { authenticatedSeat, failure, json, privateHeaders, seatCookie } from "./http.mjs";
 import { pack, unpack } from "./checkpoints.mjs";
 import { project, flush } from "./reporting.mjs";
 
@@ -141,12 +141,12 @@ export class HanabiRoom extends DurableObject {
     if (report) this.schedule(Date.now() + 5000);
   }
 
-  create(code, settings, origin) {
+  create(code, settings) {
     this.expire();
     if (this.state) return null;
     const next = newDeal(engine.makeRoom(code, settings));
     this.save(next, true);
-    return json({ code, roomId: next.room.roomId }, 201, seatCookie(new Request(origin), this.env, code, next.keys.A));
+    return json({ code, roomId: next.room.roomId }, 201, seatCookie(code, next.keys.A));
   }
 
   fetch(request) {
@@ -161,30 +161,27 @@ export class HanabiRoom extends DurableObject {
     }
     if (!state) return failure(404, "Room not found.");
     const { code, roomId, inviteTag, status } = state.room;
-    const seat = authenticatedSeat(request, this.env, code, state.keys);
+    const seat = authenticatedSeat(request, code, state.keys);
     if (pathname === "/api/rooms") return json({ code, roomId, inviteTag, status, seat });
     if (params.get("roomId") !== roomId) return failure(409, "Game expired.");
     if (pathname === "/api/claim") {
       if (params.get("tag") !== inviteTag) return failure(409, "Game expired.");
-      if (seat) return json({ seat }, 200, seatCookie(request, this.env, code, state.keys[seat]));
+      if (seat) return json({ seat }, 200, seatCookie(code, state.keys[seat]));
       if (state.keys.B) return failure(409, "Both seats are taken.");
       const next = structuredClone(state);
       next.keys.B = crypto.randomUUID();
       this.save(next, false);
-      return json({ seat: "B" }, 200, seatCookie(request, this.env, code, next.keys.B));
+      return json({ seat: "B" }, 200, seatCookie(code, next.keys.B));
     }
     if (!seat) return failure(403, "Seat unavailable.");
-    if (pathname === "/events") {
-      const debug = local(request, this.env) && params.get("debug");
-      return this.connect(["A", "B"].includes(debug) ? debug : seat);
-    }
+    if (pathname === "/events") return this.connect(seat);
     return this.replay(request, state, false);
   }
 
   replay(request, state, archived) {
     const { pathname, searchParams } = new URL(request.url);
     const { room, metrics } = state;
-    if (searchParams.get("roomId") !== room.roomId || !authenticatedSeat(request, this.env, room.code, state.keys)) {
+    if (searchParams.get("roomId") !== room.roomId || !authenticatedSeat(request, room.code, state.keys)) {
       return failure(403, "Seat unavailable.");
     }
     if (room.status !== "ended") return failure(409, "Replay is available after the game ends.");

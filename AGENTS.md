@@ -19,7 +19,7 @@ to deploy.
 - Do not add client dependencies unless there is a clear reason. The app is
   intentionally dependency-free for quick deploys.
 - Preserve the two-phone flow: creator defaults to player A, joiner defaults to
-  player B, and both resume via an HttpOnly credential. Seat switching is for local debug only.
+  player B, and both resume via an HttpOnly credential. Never override a seat from a query parameter.
 - Keep the production room namespace, D1 binding and seat cookies stable across releases. Use local fixtures for testing.
 - Favor fixes that keep the app usable on iPhone-sized screens first.
 - Keep controls obvious. Avoid adding text-heavy help panels to the game screen.

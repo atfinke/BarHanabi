@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { runtime, migrate } from "../test-support/runtime.mjs";
 
-const mf = runtime(undefined, { checkLive: true, inspect: false });
+const mf = runtime(undefined, { inspect: false });
 try {
   await mf.ready;
   await migrate(mf);

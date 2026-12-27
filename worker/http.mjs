@@ -9,22 +9,16 @@ export function json(data, status = 200, extra = {}) {
 }
 export function failure(status, error) { return json({ error }, status); }
 
-export function local(request, env) {
-  return env.STAGE !== "live" && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(request.url).hostname);
+function cookieKey(code) {
+  return "__Host-hanabi-" + code;
 }
 
-function cookieKey(request, env, code) {
-  return (local(request, env) ? "" : "__Host-") + "hanabi-" + code;
+export function seatCookie(code, token) {
+  return { "set-cookie": cookieKey(code) + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800; Secure" };
 }
 
-export function seatCookie(request, env, code, token) {
-  const key = cookieKey(request, env, code);
-  return { "set-cookie": key + "=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800" +
-    (local(request, env) ? "" : "; Secure") };
-}
-
-export function authenticatedSeat(request, env, code, keys) {
-  const prefix = cookieKey(request, env, code) + "=";
+export function authenticatedSeat(request, code, keys) {
+  const prefix = cookieKey(code) + "=";
   const value = request.headers.get("cookie")?.split(/;\s*/).find(s => s.startsWith(prefix))?.slice(prefix.length);
   if (!value || value.length !== 36) return null;
   const encoder = new TextEncoder();

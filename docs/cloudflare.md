@@ -4,11 +4,11 @@
 
 ## Publishing from main
 
-The [Hanabi workflow](../.github/workflows/hanabi.yml) checks pull requests, pushes to `main` and manual runs. Verification uses local databases and a local Workers runtime. The ordinary build uses an isolated preview configuration with public preview URLs disabled. Only the publish job needs deployment credentials.
+The [Hanabi workflow](../.github/workflows/hanabi.yml) checks pull requests, pushes to `main` and manual runs. Verification uses local databases and a local Workers runtime. There is one production Worker and no remote staging environment. Local tests use the same Worker with an inert D1 ID and local storage. Leave HANABI_D1_ID unset outside the release job. Only the publish job needs deployment credentials.
 
 1. Restrict the GitHub environment `hanabi-production` to `main`. Set its variables `CLOUDFLARE_ACCOUNT_ID` and `HANABI_D1_ID` to the account ID and production D1 UUID. Store `CLOUDFLARE_API_TOKEN` as an environment secret with Workers Scripts and D1 edit access to the production account. Manage the existing custom domain in Cloudflare. Deployments need no DNS privileges.
 2. Set the repository variable `HANABI_LIVE_ENABLED=true` to publish after successful checks on `main`. An unset or false value leaves checks running and skips deployment.
-3. The publish job builds in live mode, verifies the database name, applies the idempotent reporting schema and deploys the validated bundle. Keep schema changes additive. Preserve the Worker name, room class and database across releases.
+3. The publish job builds the Worker, verifies the database name, applies the idempotent reporting schema and deploys the validated bundle. Keep schema changes additive. Preserve the Worker name, room class and database across releases.
 
 After publishing, check HTTPS, invites, two-player moves, reconnect, replay and D1 reporting. Include [physical device checks](hosting-and-discovery.md#home-screen-checks) for mobile changes. To recover from a bad deployment, pause publishing and roll back to a compatible Worker version on the same storage. Never restore an old snapshot over accepted moves.
 
@@ -16,7 +16,7 @@ After publishing, check HTTPS, invites, two-player moves, reconnect, replay and 
 
 A random three-digit code routes directly to its Durable Object. Creation atomically reserves one unused code, probing at most twelve distinct candidates. The 1,000-code space is a ceiling, and allocation may fail earlier at high occupancy. An invite generation prevents reuse after expiry. A short code can still claim the first open partner slot, so it is a convenience for private tables, not a strong invitation secret. A room cannot replace an occupied seat silently.
 
-Only the host-only HttpOnly credential controls the seat. Production ignores debug seat selection. Each hidden card has an opaque ID. Only authenticated participants can read an ended deal or CSV. The server rejects cross-origin mutations and socket openings. Local drag and wheel updates render immediately. The client groups changed cards at about 20 Hz, interpolates remote positions and sends a full release immediately. The server keeps gestures and draft clues on hibernating socket attachments. No idle polling or application heartbeat runs. Network loss can remain undetected until the browser reports it or the next command times out.
+Only the host-only HttpOnly credential controls the seat. URL parameters cannot switch seats. Each hidden card has an opaque ID. Only authenticated participants can read an ended deal or CSV. The server rejects cross-origin mutations and socket openings. Local drag and wheel updates render immediately. The client groups changed cards at about 20 Hz, interpolates remote positions and sends a full release immediately. The server keeps gestures and draft clues on hibernating socket attachments. No idle polling or application heartbeat runs. Network loss can remain undetected until the browser reports it or the next command times out.
 
 The deal and turn IDs reject stale commands. A receipt and changes commit atomically before acknowledgement. Reconnect starts with the authoritative view, retries the same command ID at most three sends total, and backs off after disconnect. An expired connection clears any unfinished motion. See [metrics and retention](metrics.md) for the separate private record and D1 delivery policies.
 
