@@ -386,26 +386,16 @@ if (!invitePath && attribution.get("via") === "portfolio") {
 }
 
 const profileKey = "barHanabiVisits";
-const repeatPlay = document.querySelector("#repeatPlay");
-try { repeatPlay.checked = localStorage.getItem(profileKey) !== "off"; }
-catch { repeatPlay.checked = false; }
-repeatPlay.addEventListener("change", () => {
-  try {
-    if (repeatPlay.checked) localStorage.removeItem(profileKey);
-    else localStorage.setItem(profileKey, "off");
-  } catch { repeatPlay.checked = false; }
-});
 
 // Attach only to first-party seat requests. There is no background beacon.
 function arrivalHeaders() {
   const headers = source ? { "x-portfolio-source": source } : {};
-  if (!repeatPlay.checked) return headers;
   try {
     const saved = localStorage.getItem(profileKey);
     if (saved === "off") return headers;
     let profile = JSON.parse(saved);
-    if (!profile || !(profile.expires > Date.now()) || !/^[0-9a-f-]{36}$/.test(profile.id)) {
-      profile = { id: crypto.randomUUID(), expires: Date.now() + 90 * 86400000 };
+    if (!profile || (profile.expires != null && profile.expires <= Date.now()) || !/^[0-9a-f-]{36}$/.test(profile.id)) {
+      profile = { id: crypto.randomUUID() };
       localStorage.setItem(profileKey, JSON.stringify(profile));
     }
     headers["x-hanabi-profile"] = profile.id;

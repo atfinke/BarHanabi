@@ -1901,11 +1901,7 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
 }
 
 /* The invite keeps a single, intentional entry point. */
-.invite-back, .setup.invited .setup-actions > :not(#inviteButton, .invite-back, .stats-note) { display: none; }
-.stats-note { color: var(--muted); text-align: center; font-size: .8rem; }
-.stats-note summary { cursor: pointer; padding: 5px 0; }
-.stats-note label { display: flex; justify-content: center; align-items: center; gap: 6px; }
-.stats-note input { accent-color: var(--mint); width: 16px; }
+.invite-back, .setup.invited .setup-actions > :not(#inviteButton, .invite-back) { display: none; }
 .setup.invited .invite-back { display: grid; place-items: center; min-height: 44px; color: var(--muted); text-decoration: none; }
 #inviteNotice { text-align: center; color: var(--gold); }
 .room-code-button[data-presence="code"]::before, #settingsRoomLink::before {
