@@ -229,44 +229,78 @@
     return slot?.isConnected && !document.hidden && !!slot.animate;
   }
 
-  // Transform the point and its tapered tail as one. An ember starts fast,
-  // slows, then turns downward. The face of the five masks the launch.
+  // Transform the point and its tapered tail as one. A completed suit
+  // needs a fast launch to clear the card before the trail burns out.
+  function launchSpark(layer, { x, y, startX = 0, fall, duration, delay, color, burst = false }) {
+    const spark = document.createElement("i");
+    if (color) spark.style.color = color;
+    layer.append(spark);
+    const frames = [];
+    for (let j = 0; j <= 14; j++) {
+      const t = j / 14;
+      const u = 1 - t;
+      const p = burst ? 1 - .55 * u ** 12 - .45 * u ** 3 : 1 - u ** 4;
+      const tangent = burst ? 6.6 * u ** 11 + 1.35 * u ** 2 : 4 * u ** 3;
+      const tail = .14 + 1.3 * u ** 3;
+      const dx = startX + x * p, dy = y * p + fall * t * t;
+      // Unwrap the rear-facing streak as its tip passes the apex.
+      const angle = Math.atan2(y * tangent + 2 * fall * t, x * tangent);
+      const direction = x < 0 && angle < 0 ? angle + 2 * Math.PI : angle;
+      frames.push({
+        transform: "translate(" + dx + "px," + dy + "px) rotate(" + direction + "rad) scaleX(" + tail + ")",
+        opacity: Math.min(1, 12 * t, 1.7 * (1 - t))
+      });
+    }
+    spark.animate(frames, { duration, delay, fill: "both" });
+  }
+
+  function launchRings(slot, layer, width, duration) {
+    // Leave room for the neighbouring piles on narrow six-suit tables.
+    const row = slot.closest(".fireworks");
+    const spacing = row ? row.clientWidth / row.childElementCount : 2 * width;
+    const radiusX = Math.min(width * 1.2, spacing - width / 2 - 2);
+    const radiusY = width * 1.24;
+    const rainbow = slot.dataset.fireworkColor === "rainbow";
+    const count = 24;
+    for (let i = 0; i < count; i++) {
+      // Mirror the timing in all four quadrants. Half a step keeps the
+      // top pair clear of the last-play marker.
+      const turn = (i + .5) / count;
+      const angle = turn * 2 * Math.PI;
+      const spoke = i % (count / 2);
+      const pair = Math.min(spoke, count / 2 - 1 - spoke);
+      const variation = (pair * 7 % 5) / 4;
+      const reach = 1 - variation * .055;
+      launchSpark(layer, {
+        burst: true,
+        x: Math.sin(angle) * radiusX * reach,
+        y: -Math.cos(angle) * radiusY * reach,
+        fall: width * .14,
+        duration: duration * (.94 - variation * .075),
+        delay: 8 * variation,
+        color: rainbow ? "hsl(" + 360 * turn + " 95% 70%)" : null
+      });
+    }
+  }
+
   function spray(slot, failed, contactY = 0) {
     const layer = document.createElement("div");
     layer.className = failed ? "stack-flash strike" : "stack-flash crown";
     const width = slot.offsetWidth;
     const duration = failed ? 335 : 730;
-    const count = failed ? 9 : 27;
-    const rainbow = slot.dataset.fireworkColor === "rainbow";
-    layer.style.top = contactY + "px";
-    for (let i = 0; i < count; i++) {
-      const spark = document.createElement("i");
-      const side = i % 2 ? 1 : -1;
-      const b = (13 * i + 2) % 17 / 16;
-      const angle = ((i + .35 * b) / count - .5) * 4.4;
-      const reach = (.77 + .23 * b) * width;
-      const x = failed ? side * (6 + b * 13) : Math.sin(angle) * reach;
-      const y = failed ? -7 - 10 * (1 - b) : -Math.cos(angle) * reach * .98;
-      const fall = failed ? 26 : 22;
-      const startX = failed ? side * width * .28 : 0;
-      const startY = failed ? 0 : width * .32;
-      if (rainbow && !failed) spark.style.color = "hsl(" + 360 * i / count + " 95% 70%)";
-      layer.append(spark);
-      const frames = [];
-      for (let j = 0; j <= 14; j++) {
-        const t = j / 14;
-        const p = 1 - (1 - t) ** 4;
-        const dx = startX + x * p, dy = startY + y * p + fall * t * t;
-        const tangent = 4 * (1 - t) ** 3;
-        // Unwrap the rear-facing streak as its tip passes the apex.
-        const angleNow = Math.atan2(y * tangent + 2 * fall * t, x * tangent);
-        const direction = x < 0 && angleNow < 0 ? angleNow + 2 * Math.PI : angleNow;
-        frames.push({
-          transform: "translate(" + dx + "px," + dy + "px) rotate(" + direction + "rad) scaleX(" + (.14 + 1.3 * (1 - t) ** 3) + ")",
-          opacity: Math.min(1, 12 * t, 1.7 * (1 - t))
+    if (failed) {
+      layer.style.top = contactY + "px";
+      for (let i = 0; i < 9; i++) {
+        const side = i % 2 ? 1 : -1;
+        const b = (13 * i + 2) % 17 / 16;
+        launchSpark(layer, {
+          startX: side * width * .28,
+          x: side * (6 + b * 13), y: -7 - 10 * (1 - b), fall: 26,
+          duration: duration * (.7 + .23 * b), delay: 35 * (1 - b)
         });
       }
-      spark.animate(frames, { duration: duration * (.7 + .23 * b), delay: 35 * (1 - b), fill: "both" });
+    } else {
+      launchRings(slot, layer, width, duration);
     }
     slot.append(layer);
     const clock = layer.animate([{ opacity: 1 }, { opacity: 1, offset: .56 }, { opacity: 0 }], { duration });

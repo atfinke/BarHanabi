@@ -1692,7 +1692,7 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   pointer-events: none;
   color: var(--suit);
 }
-.crown { z-index: -1; }
+.crown { top: 50%; z-index: -1; }
 .strike { z-index: 3; color: #ff5e3e; }
 .stack-flash::before {
   content: "";
