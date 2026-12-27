@@ -120,7 +120,7 @@
   const hills = new Path2D("M0 0H480V151L428 172L376 164L298 190L242 168L215 183L157 194L122 185L81 191L36 169L0 145Z");
   const lake = new Path2D("M32 225H440L397 229L439 243L480 247V286H0V254L50 241L91 238Z");
 
-  function paint(ctx, s, age, time) {
+  function paint(ctx, s, age, time, stride) {
     if (age < -.64 || age > 2.78) return;
     const { x, y, size, color } = s;
     if (age < .24) {
@@ -146,7 +146,10 @@
     star(ctx, x, y, 7 * Math.exp(-age * 2), 1);
     ctx.save();
     ctx.clip(hills);
-    for (const p of s.stars) ember(ctx, s, p, age - p.delay);
+    for (let i = 0; i < s.stars.length; i += stride) {
+      const p = s.stars[i];
+      ember(ctx, s, p, age - p.delay);
+    }
     ctx.restore();
     reflection(ctx, x, size, color, brightness, time, s.suit === "rainbow");
   }
@@ -267,10 +270,18 @@
     ctx.globalCompositeOperation = "lighter";
     picture.append(canvas);
     let frame = null, previous, time = 0, next = 0;
+    const still = loop && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let slowFrames = 0;
     let opening = !loop && outcome !== "forfeit", answer = outcome === "perfect";
     function draw(now) {
       frame = null;
-      if (previous !== undefined) time += Math.min(.1, (now - previous) / 1000);
+      if (previous !== undefined) {
+        const elapsed = now - previous;
+        time += Math.min(.1, elapsed / 1000);
+        // If the lobby repeatedly falls below 20 fps, draw half the sparks
+        // so the controls stay responsive. Leave the finale at full detail.
+        if (loop && slowFrames < 3) slowFrames = elapsed > 50 ? slowFrames + 1 : 0;
+      }
       previous = now;
       ctx.clearRect(0, 0, 480, 286);
       if (opening && time >= .22) {
@@ -292,10 +303,10 @@
       }
       for (const s of shells) {
         const age = loop ? (time - s.at + 10.64) % 10 - .64 : time - s.at;
-        paint(ctx, s, age, time);
+        paint(ctx, s, age, time, slowFrames === 3 ? 2 : 1);
       }
       if (outcome === "perfect") salute(ctx, time - lastAt - .22);
-      if (loop || time < duration) frame = requestAnimationFrame(draw);
+      if (!still && (loop || time < duration)) frame = requestAnimationFrame(draw);
     }
     frame = requestAnimationFrame(draw);
     return {
