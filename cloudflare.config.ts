@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
       entrypoint,
       workersDev: false,
       previewUrls: false,
-      domains: production ? ["hanabi.andrewfinke.com"] : [],
+      // The custom domain is managed in Cloudflare, outside code deployments.
       triggers: [triggers.scheduled({ schedule: "17 4 * * *" })],
       assets: { htmlHandling: "none", runWorkerFirst: ["/", "/index.html", "/join", "/join/*", "/api/*", "/events"] },
       exports: { HanabiRoom: exports.durableObject({ storage: "sqlite" }) },

@@ -6,7 +6,7 @@
 
 The [Hanabi workflow](../.github/workflows/hanabi.yml) checks pull requests, pushes to `main` and manual runs. Verification uses local databases and a local Workers runtime. The ordinary build uses an isolated preview configuration with public preview URLs disabled. Only the publish job needs deployment credentials.
 
-1. Restrict the GitHub environment `hanabi-production` to `main`. Set its variables `CLOUDFLARE_ACCOUNT_ID` and `HANABI_D1_ID` to the account ID and production D1 UUID. Store `CLOUDFLARE_API_TOKEN` as an environment secret scoped to the Worker, D1 and production domain.
+1. Restrict the GitHub environment `hanabi-production` to `main`. Set its variables `CLOUDFLARE_ACCOUNT_ID` and `HANABI_D1_ID` to the account ID and production D1 UUID. Store `CLOUDFLARE_API_TOKEN` as an environment secret with Workers Scripts and D1 edit access to the production account. Manage the existing custom domain in Cloudflare. Deployments need no DNS privileges.
 2. Set the repository variable `HANABI_LIVE_ENABLED=true` to publish after successful checks on `main`. An unset or false value leaves checks running and skips deployment.
 3. The publish job builds in live mode, verifies the database name, applies the idempotent reporting schema and deploys the validated bundle. Keep schema changes additive. Preserve the Worker name, room class and database across releases.
 
