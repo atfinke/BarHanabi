@@ -2,7 +2,7 @@
 
 ## Public metadata
 
-The production origin is `https://hanabi.andrewfinke.com`. The Worker uses the configured `PUBLIC_ORIGIN` for canonical links, social images, structured data, robots and the sitemap. The local preview sets noindex and disallows indexing.
+The production origin is `https://hanabi.andrewfinke.com`. The Worker uses the configured `PUBLIC_ORIGIN` for canonical links, social images, structured data, robots and the sitemap.
 
 ## Room invitations
 
@@ -10,7 +10,7 @@ Invitations use `/join/047/<generation>` to reject a reused code. Players can al
 
 Both the table control and the room number in Settings open the system share sheet on supported devices. Canceling leaves the clipboard alone. Browsers without Web Share copy the link.
 
-The creator takes seat A and a new joiner takes B. In a local development session only, open the lobby or a room with `?debug=true`. Switch in Settings or double-tap the turn label. Reloading restores the remembered seat. Share and Copy Link omit the flag.
+The creator takes seat A and a new joiner takes B. Use two independent browser profiles to test both seats locally.
 
 ## Messages preview audit
 

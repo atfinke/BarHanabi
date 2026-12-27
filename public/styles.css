@@ -1523,8 +1523,6 @@ dialog::backdrop, :is(.deck-reveal, .clue-chooser, .settings-popover)::before {
   font-size: .86rem;
 }
 #settingsRoomLink { letter-spacing: .11em; }
-#switchSeatButton { color: #c4d0ed; }
-#switchSeatButton .icon { width: 17px; }
 #roomPresence { color: var(--gold); font-size: .74rem; gap: 5px; text-align: center; }
 #roomPresence[data-presence="connected"] { color: var(--mint); }
 #roomPresence[data-presence="connected"]::before { content: none; }

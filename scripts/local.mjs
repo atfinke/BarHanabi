@@ -1,4 +1,4 @@
-// Serve the exact built preview with a local, automatically migrated D1 database.
+// Serve the built Worker with a local, automatically migrated D1 database.
 import { runtime, migrate } from "../test-support/runtime.mjs";
 import { resolve } from "node:path";
 const mf = runtime(resolve(".local"), { inspect: false, port: Number(process.env.PORT || 8787) });

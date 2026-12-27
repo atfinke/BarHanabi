@@ -28,13 +28,8 @@ jobs:
       - run: npm run test:phones
       - run: NETWORK_MS=65 QUIET_MS=1000 npm run test:phones
       - run: npm run test:load -- 6
-      - name: Test live routing and secure cookies in local workerd
-        env:
-          HANABI_D1_ID: "00000000-0000-4000-b000-000000000001"
-        run: |
-          npm run build -- --mode live
-          node scripts/live-check.mjs
-          npx --no-install cf deploy --prebuilt --dry-run
+      - name: Test HTTPS routing and secure cookies in local workerd
+        run: node scripts/live-check.mjs
 
   publish:
     needs: verify
@@ -62,7 +57,7 @@ jobs:
       - name: Validate target and build
         run: |
           test -n "$HANABI_D1_ID" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
-          npm run build -- --mode live
+          npm run build
           npx --no-install cf deploy --prebuilt --dry-run
       - name: Apply additive schema and release the validated build
         env:

@@ -1,7 +1,4 @@
 const HAND_SIZE = 5;
-const SEAT_DEBUG = isLocalDebugHost() && new URLSearchParams(window.location.search).get("debug") === "true";
-const TURN_STATUS_DOUBLE_TAP_MS = 450;
-const SEAT_SWITCH_PROMPT_GUARD_MS = 600;
 const RECONNECT_NOTICE_MS = 500;
 const ACTION_MOVE_MS = 650;
 const DISCARD_MOVE_MS = 500;
@@ -124,7 +121,6 @@ const rotationReading = document.querySelector("#rotationReading");
 const settingsRoomLink = document.querySelector("#settingsRoomLink");
 const settingsCode = document.querySelector("#settingsCode");
 const roomPresence = document.querySelector("#roomPresence");
-const seatName = document.querySelector("#seatName");
 const settingsButton = document.querySelector("#settingsButton");
 const settingsPopover = document.querySelector("#settingsPopover");
 const settingsCloseButton = document.querySelector("#settingsCloseButton");
@@ -154,8 +150,6 @@ const deckRevealGrid = document.querySelector("#deckRevealGrid");
 const deckRevealCount = document.querySelector("#deckRevealCount");
 const deckRevealCloseButton = document.querySelector("#deckRevealCloseButton");
 
-let lastTurnStatusTapAt = 0;
-let lastSeatSwitchPromptAt = 0;
 
 function setSetupPending(pending) {
   if (!pending && state.currentCode && !state.room) return;
@@ -219,19 +213,6 @@ joinForm.addEventListener("submit", async (event) => {
   }
 });
 
-const switchSeatButton = document.querySelector("#switchSeatButton");
-switchSeatButton.hidden = !SEAT_DEBUG;
-if (SEAT_DEBUG) {
-  turnStatus.setAttribute("role", "button");
-  turnStatus.tabIndex = 0;
-  turnStatus.title = "Double tap to switch player";
-  turnStatus.addEventListener("click", handleTurnStatusTap);
-  turnStatus.addEventListener("keydown", handleTurnStatusKeyDown);
-  switchSeatButton.addEventListener("click", () => {
-    closeSettingsPopover();
-    confirmSeatSwitch();
-  });
-}
 roomCodeLabel.addEventListener("click", shareRoomLink);
 deckTile.addEventListener("click", () => openDeckReveal());
 selfPlayButton.addEventListener("click", () => actionSelected(state.mySeat, "play"));
@@ -565,7 +546,6 @@ function updateRoomCodeLabel(code) {
   settingsCode.textContent = normalizedCode;
   settingsRoomLink.setAttribute("aria-label", `${action} ${normalizedCode}`);
   settingsRoomLink.title = action;
-  if (SEAT_DEBUG) seatName.textContent = `Seat ${state.mySeat}`;
   roomPresence.dataset.presence = status.presence;
   if (roomPresence.textContent !== status.detail) roomPresence.textContent = status.detail;
   // Keep the previous partner indicator during a brief local interruption.
@@ -607,35 +587,6 @@ function storageSetItem(key, value) {
 function normalizeSeatOption(seat, fallbackSeat) {
   const normalized = String(seat || "").toUpperCase();
   return normalized === "A" || normalized === "B" ? normalized : fallbackSeat;
-}
-
-function handleTurnStatusTap(event) {
-  if (!state.room) return;
-  const now = Date.now();
-  if (event.detail >= 2 || now - lastTurnStatusTapAt <= TURN_STATUS_DOUBLE_TAP_MS) {
-    event.preventDefault();
-    lastTurnStatusTapAt = 0;
-    confirmSeatSwitch();
-    return;
-  }
-  lastTurnStatusTapAt = now;
-}
-
-function handleTurnStatusKeyDown(event) {
-  if (event.key !== "Enter" && event.key !== " ") return;
-  event.preventDefault();
-  confirmSeatSwitch();
-}
-
-async function confirmSeatSwitch() {
-  if (!state.room) return;
-  const now = Date.now();
-  if (now - lastSeatSwitchPromptAt < SEAT_SWITCH_PROMPT_GUARD_MS) return;
-  lastSeatSwitchPromptAt = now;
-
-  const nextSeat = opponentSeat();
-  if (!await confirmChange(`Switch to seat ${nextSeat}?`, "", "Switch")) return;
-  switchSeat(nextSeat);
 }
 
 function toggleSettingsPopover() {
@@ -760,31 +711,6 @@ function renderRemainingDeck(cards) {
   deckRevealGrid.replaceChildren(...cards.map((card) => createMiniCard(card)));
 }
 
-function switchSeat(nextSeat) {
-  if (!SEAT_DEBUG) return;
-  const normalizedSeat = normalizeSeatOption(nextSeat, state.mySeat);
-  if (normalizedSeat === state.mySeat) return;
-  state.partnerSeen = false;
-  clearCommands();
-  cancelReplayActionAnimation();
-  state.mySeat = normalizedSeat;
-  resetReplayHandViews();
-  resetLocalSelections();
-  // A test switch must not overwrite the player's remembered seat.
-  if (state.room) {
-    connectEvents(state.room.code);
-    // The previous stream cannot supply the new opponent's faces. Deal both
-    // hands from the first snapshot for this seat instead of flashing backs.
-    if (!replayIsOpen()) {
-      state.hasRenderedRoom = false;
-      opponentHand.replaceChildren();
-      selfHand.replaceChildren();
-      return;
-    }
-  }
-  render();
-}
-
 function leaveRoom(message) {
   if (state.events) {
     state.events.close();
@@ -857,7 +783,6 @@ function connectEvents(code) {
   const url = new URL("/events", window.location.origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.search = roomQuery();
-  if (SEAT_DEBUG) url.searchParams.set("debug", state.mySeat);
   const socket = new WebSocket(url);
   state.events = socket;
   state.handshake = window.setTimeout(() => socket.close(), 10000);
@@ -1014,7 +939,7 @@ function applyRoomState(nextRoom) {
     state.selectedCards[opponentSeat()] = [];
   }
   state.room = nextRoom;
-  // Recover a draft on reload or seat switch. An older echo must never
+  // Recover a draft on reload. An older echo must never
   // overwrite newer taps, including a clear made while disconnected.
   if (canSelectOpponentCards() && nextRoom.previewNumber > state.previewNumber) {
     state.previewNumber = nextRoom.previewNumber;
@@ -1115,11 +1040,8 @@ function roomShareUrl(code) {
   return new URL(`/join/${code}/${state.inviteTag}`, window.location.origin).href;
 }
 
-// Preserve debug mode on reload without putting it in shared invitations.
 function replaceGameUrl(path) {
-  const url = new URL(path, window.location.origin);
-  if (SEAT_DEBUG) url.searchParams.set("debug", "true");
-  window.history.replaceState(null, "", url.href);
+  window.history.replaceState(null, "", new URL(path, window.location.origin).href);
 }
 
 async function copyTextToClipboard(text) {
@@ -3173,10 +3095,6 @@ async function actionSelected(seat, type) {
   } else {
     updateActionButtons();
   }
-}
-
-function isLocalDebugHost() {
-  return ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
 }
 
 async function giveClue() {
