@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createMetrics } = require("../analytics");
 
-test("counts accepted turns and endings once across retries and reconnects", () => {
+test("logs each deal and accepted turn once with private hands, keeping the summary separate", () => {
   const hands = {
     A: [{ id: "secret card", color: "green", rank: 5, layout: { x: 10 } }],
     B: [{ id: "other card", color: "blue", rank: 1 }]
@@ -13,7 +13,8 @@ test("counts accepted turns and endings once across retries and reconnects", () 
     actionEvents: [start]
   };
   const rooms = new Map([[room.code, room]]);
-  const stats = createMetrics(rooms, () => 2000000);
+  const records = [];
+  const stats = createMetrics(rooms, entry => records.push(entry), () => 2000000);
   stats.begin(room);
   stats.connected(room, "A");
   stats.connected(room, "A");
@@ -50,4 +51,18 @@ test("counts accepted turns and endings once across retries and reconnects", () 
   assert.deepEqual([result.joins, result.filled, result.reconnects, result.rejectedMoves], [2, 1, 1, 1]);
   assert.deepEqual([result.started, result.completed, result.replayed, result.rematches], [1, 1, 1, 1]);
   assert.doesNotMatch(JSON.stringify(result), /secret|playerId|roomCode/);
+  assert.deepEqual(records.map(r => r.seq), [1, 2, 3, 4, 5, 6, 1]);
+  assert.ok(records.every(r => r.roomCode === "047"));
+  const [a, b] = records[0].players;
+  assert.ok(a.playerId && b.playerId && a.playerId !== b.playerId);
+  assert.deepEqual(a.cards, [{ id: "secret card", color: "green", rank: 5 }]);
+  assert.deepEqual(b.cards, hands.B);
+  assert.equal(records[1].playerId, a.playerId);
+  assert.equal(records[4].playerId, b.playerId);
+  assert.deepEqual(records[4].players[1].cards, []);
+  assert.equal(records[5].reason, "strikes");
+  assert.equal(records[6].players[1].playerId, b.playerId);
+  assert.notEqual(records[6].gameId, records[0].gameId);
+  stats.begin({ ...fresh });
+  assert.notEqual(records[7].players[1].playerId, b.playerId);
 });

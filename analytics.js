@@ -1,7 +1,22 @@
+const { randomUUID } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
-function createMetrics(rooms, now = Date.now) {
+// Each ID belongs to one seat in one room across rematches. Keep these
+// fields out of the client-visible player and replay objects.
+function gameRecord(room, game, event) {
+  const { seq, at, type, actorSeat, hands, cardId, playable, clue, reason, score } = event;
+  return {
+    roomCode: room.code, gameId: game.id, seq, at, type, actorSeat,
+    playerId: game.playerIds[actorSeat], cardId, playable, clue, reason, score,
+    players: Object.entries(hands).map(([seat, hand]) => ({
+      seat, playerId: game.playerIds[seat],
+      cards: hand.map(({ id, color, rank }) => ({ id, color, rank }))
+    }))
+  };
+}
+
+function createMetrics(rooms, record, now = Date.now) {
   const games = new WeakMap();
   const counts = {
     schema: 1, since: now(), lobbyRequests: 0, rooms: 0, filled: 0, started: 0,
@@ -27,9 +42,12 @@ function createMetrics(rooms, now = Date.now) {
     increment(counts.settings.hints, maxHints);
     increment(counts.settings.bombs, maxBombs);
     games.set(room, {
+      id: randomUUID(),
+      playerIds: old?.playerIds || { A: randomUUID(), B: randomUUID() },
       connection: old?.connection || { seen: new Set(), online: new Set(), lastExit: room.createdAt },
       seq: 0, started: false, replayed: false, exported: false, finished: false
     });
+    accepted(room);
   }
   function connected(room, seat) {
     const { connection } = games.get(room);
@@ -56,6 +74,7 @@ function createMetrics(rooms, now = Date.now) {
     for (const event of events.slice(-2)) {
       if (event.seq <= game.seq) continue;
       game.seq = event.seq;
+      record(gameRecord(room, game, event));
       if (event.type === "end-game") {
         game.finished = true;
         counts.outcomes[room.endReason]++;
@@ -113,10 +132,42 @@ function createMetrics(rooms, now = Date.now) {
   };
 }
 
+// Serialize appends and rotation without waiting for disk during a move.
+// Keep the current segment and one previous segment on the server.
+function gameLog(dir) {
+  const file = path.join(dir, "games.jsonl");
+  let pending = Promise.resolve();
+  let size;
+  return (record) => {
+    const line = JSON.stringify(record) + "\n";
+    const length = Buffer.byteLength(line);
+    pending = pending.then(async () => {
+      if (size === undefined) {
+        await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+        try {
+          size = (await fs.stat(file)).size;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+          size = 0;
+        }
+      }
+      if (size + length > 8 * 1024 * 1024) {
+        await fs.rename(file, path.join(dir, "games.previous.jsonl"));
+        size = 0;
+      }
+      await fs.appendFile(file, line, { mode: 0o600 });
+      size += length;
+    }).catch(() => {
+      size = undefined;
+      console.warn("Could not save game activity.");
+    });
+  };
+}
+
 function startMetrics(rooms, port) {
   const dir = path.join(__dirname, ".hanabi-data", String(Number(port)));
   const file = path.join(dir, "hanabi-metrics.json");
-  const metrics = createMetrics(rooms);
+  const metrics = createMetrics(rooms, gameLog(dir));
   let busy = false;
   const flush = async () => {
     if (busy) return;
