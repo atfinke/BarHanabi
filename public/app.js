@@ -1557,10 +1557,22 @@ function setReplayIndex(index, options = {}) {
     return;
   }
   cancelDiscardShifts();
-  const hadActionAnimation = Boolean(state.replay.actionAnimation || state.pendingDrawAnimation);
-  cancelReplayActionAnimation();
+  const active = state.replay.actionAnimation;
+  const busy = active || state.pendingDrawAnimation;
   const plan = replayActionTransitionPlan(fromIndex, targetIndex);
-  if (!hadActionAnimation && options.animateAction && animateReplayActionTransition(plan)) {
+  // Opposite arrows on the same move should retrace the flight under way.
+  // Reflect the clock of the card, its shadow and both sides of the flip.
+  const motion = active?.motion;
+  const reversing = motion && plan && active.cardId === plan.result.cardId && active.direction !== plan.direction;
+  const elapsed = reversing ? motion.effect.getTiming().duration - motion.currentTime : 0;
+  // A strike still ahead on the old path is behind us on the new one.
+  if (reversing) plan.pastContact = active.awaitingStrike;
+  cancelReplayActionAnimation();
+  if (options.animateAction && (!busy || reversing) && animateReplayActionTransition(plan)) {
+    if (reversing) {
+      const overlay = state.replay.actionAnimation?.overlay;
+      for (const effect of overlay?.getAnimations({ subtree: true }) || []) effect.currentTime = elapsed;
+    }
     return;
   }
   state.replay.index = targetIndex;
@@ -1638,7 +1650,7 @@ function animateReplayActionForwardTransition(plan) {
     direction: plan.direction,
     cardId: plan.result.cardId,
     result: plan.result,
-    awaitingStrike: isMissedPlayResult(plan.result),
+    awaitingStrike: !plan.pastContact && isMissedPlayResult(plan.result),
     drawCard: replacement,
     drawSeat: plan.result.actorSeat,
     overlay,
@@ -1669,7 +1681,8 @@ function animateReplayActionForwardTransition(plan) {
   revealActionOverlay(overlay, snapshot.concealed);
   const motion = moveActionResultOverlay(overlay, snapshot.startRect, path, () => finishReplayActionFlight(snapshot.key),
     REPLAY_ACTION_ANIMATION_TIMINGS);
-  if (path.deflectRect && motion) trackMissContact(animation, motion, REPLAY_ACTION_ANIMATION_TIMINGS);
+  animation.motion = motion;
+  if (animation.awaitingStrike && motion) trackMissContact(animation, motion, REPLAY_ACTION_ANIMATION_TIMINGS);
   return true;
 }
 
@@ -1715,7 +1728,7 @@ function animateReplayActionReverseTransition(plan) {
     direction: plan.direction,
     cardId: plan.result.cardId,
     result: plan.result,
-    awaitingStrike: Boolean(path.deflectRect),
+    awaitingStrike: !plan.pastContact && Boolean(path.deflectRect),
     drawCard: null,
     drawSeat: null,
     overlay: null,
@@ -1760,7 +1773,8 @@ function animateReplayActionReverseTransition(plan) {
   const duration = actionFlightDuration(path, REPLAY_ACTION_ANIMATION_TIMINGS);
   const motion = moveReplayReverseActionOverlay(overlay, startRect, targetRect, duration, path,
     shouldConcealAtHand, () => finishReplayActionFlight(animation.key));
-  if (path.deflectRect && motion) trackMissContact(animation, motion, REPLAY_ACTION_ANIMATION_TIMINGS);
+  animation.motion = motion;
+  if (animation.awaitingStrike && motion) trackMissContact(animation, motion, REPLAY_ACTION_ANIMATION_TIMINGS);
   return true;
 }
 

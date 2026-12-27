@@ -1362,7 +1362,7 @@ test("same-target replay index updates keep an active action animation", () => {
   assert.equal(client.state.replay.actionAnimation?.key, "replay:test");
 });
 
-test("reverse replay action commits state immediately and hides the returning card until it lands", () => {
+function replayDiscardFixture() {
   const client = loadClientForUiStateTest();
   const discardedCard = { id: "a1", color: "white", rank: 2, layout: { x: 75, y: 48, rotation: 5 } };
   const targetElement = fakeElement();
@@ -1418,8 +1418,33 @@ test("reverse replay action commits state immediately and hides the returning ca
   };
   client.state.hasRenderedRoom = true;
   client.state.seenCardIds = new Set();
+  return { client, targetElement, overlay: () => appendedOverlay };
+}
+
+test("reversing mid-flight mirrors the card, shadow and flip on the same clock", () => {
+  const { client, targetElement } = replayDiscardFixture();
+  const effects = [{}, {}, {}];
+  client.document.body.append = (overlay) => {
+    overlay.getAnimations = (options) => options.subtree ? effects : [];
+  };
+  client.state.replay.actionAnimation = {
+    cardId: targetElement.dataset.cardId,
+    direction: "forward",
+    motion: { effect: { getTiming: () => ({ duration: 600 }) }, currentTime: 180 },
+    overlay: fakeElement()
+  };
 
   client.setReplayIndex(0, { animateAction: true });
+
+  assert.equal(client.state.replay.actionAnimation?.direction, "reverse");
+  assert.deepEqual(effects.map(effect => effect.currentTime), [420, 420, 420]);
+  assert.equal(targetElement.classList.contains("replay-action-source-hidden"), true);
+});
+
+test("reverse replay action commits state immediately and hides the returning card until it lands", () => {
+  const { client, targetElement, overlay } = replayDiscardFixture();
+  client.setReplayIndex(0, { animateAction: true });
+  const appendedOverlay = overlay();
 
   assert.equal(client.state.replay.index, 0);
   assert.ok(client.state.replay.actionAnimation);
