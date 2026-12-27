@@ -585,7 +585,7 @@ async function confirmSeatSwitch() {
 }
 
 function toggleSettingsPopover() {
-  if (settingsPopover.classList.contains("hidden")) {
+  if (settingsPopover.classList.contains("hidden") || settingsPopover.classList.contains("is-closing")) {
     openSettingsPopover();
   } else {
     closeSettingsPopover();
@@ -593,6 +593,7 @@ function toggleSettingsPopover() {
 }
 
 function openPopover({ element, trigger, onOpen }) {
+  state.activeDrag?.cancel?.();
   gameView.inert = true;
   element.classList.remove("hidden", "is-closing");
   element.setAttribute("aria-hidden", "false");
@@ -628,21 +629,29 @@ function closePopover({ element, trigger, immediate = false, onFinish }) {
     return;
   }
   // Follow the compositor, including when a partially opened sheet reverses.
-  afterTransitions(element, finish);
+  afterTransitions(element.firstElementChild || element, finish);
 }
 
+const pendingTransitions = new WeakMap();
 function afterTransitions(element, finish) {
+  pendingTransitions.delete(element);
   const animations = element.getAnimations?.() || [];
   if (!animations.length) return finish();
-  // Reopening cancels the exit transition and keeps the element mounted.
-  Promise.all(animations.map(animation => animation.finished)).then(finish, () => {});
+  // Orientation changes can cancel an exit without reopening its sheet.
+  // Only the most recent exit may clean up. Callers check for a reopen.
+  pendingTransitions.set(element, finish);
+  Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+    if (pendingTransitions.get(element) !== finish) return;
+    pendingTransitions.delete(element);
+    finish();
+  });
 }
 
 function openSettingsPopover() {
   openPopover({
     element: settingsPopover,
     trigger: settingsButton,
-    onOpen: () => settingsPopover.querySelector("button, input")?.focus()
+    onOpen: () => settingsPopover.querySelector("button, input")?.focus({ preventScroll: true })
   });
   renderReplaySettingsControls();
 }
@@ -676,7 +685,7 @@ function openDeckReveal() {
   openPopover({
     element: deckReveal,
     trigger: deckTile,
-    onOpen: () => deckRevealCloseButton.focus()
+    onOpen: () => deckRevealCloseButton.focus({ preventScroll: true })
   });
 }
 
@@ -3114,7 +3123,7 @@ function showClueChooser(candidates) {
     openPopover({
       element: clueChooser,
       trigger: clueButton,
-      onOpen: () => clueChooserOptions.querySelector("button")?.focus()
+      onOpen: () => clueChooserOptions.querySelector("button")?.focus({ preventScroll: true })
     });
   });
 }

@@ -1410,14 +1410,21 @@ dialog, .deck-reveal-panel, .settings-popover-panel, .clue-chooser-panel {
   align-items: flex-end;
   justify-content: center;
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
-  opacity: 0;
   pointer-events: none;
+  overflow: clip;
+}
+:is(.deck-reveal, .clue-chooser, .settings-popover)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
   transition: opacity 180ms ease;
 }
-dialog::backdrop, .deck-reveal, .clue-chooser, .settings-popover {
+dialog::backdrop, :is(.deck-reveal, .clue-chooser, .settings-popover)::before {
   background: #020611af;
 }
-.clue-chooser {
+.clue-chooser::before {
   background: linear-gradient(#03071818 0 30%, #0307188a 65%, #030718ed 94%);
 }
 .game[data-replay="open"] ~ .settings-popover .settings-toggle:not(.replay-setting) { display: none; }
@@ -1494,13 +1501,21 @@ dialog[open] {
   dialog[open]::backdrop { opacity: 0; }
 }
 .deck-reveal-panel, .clue-chooser-panel, .settings-popover-panel {
-  transform: translateY(24px);
-  transition: transform 175ms ease-in;
+  transform: translateY(calc(100% + 16px + env(safe-area-inset-bottom)));
+  transition: transform 180ms cubic-bezier(.5,0,.8,.4);
 }
-.is-open { opacity: 1; pointer-events: auto; }
-.is-open > :first-child { transform: none; transition: transform 270ms cubic-bezier(.2,.82,.3,1); }
-#resultSheet[open] .result-score { animation: score-in 390ms 85ms cubic-bezier(.2,.82,.3,1) backwards; }
-#resultSheet[open] .firework { animation: score-in 275ms cubic-bezier(.2,.82,.3,1) backwards; animation-delay: var(--deal-delay); }
+/* Keep sheet surfaces opaque, including on the very first visible frame. */
+.is-open { pointer-events: auto; }
+:is(.deck-reveal, .clue-chooser, .settings-popover).is-open::before { opacity: 1; }
+.is-open > :first-child { transform: none; transition: transform 300ms cubic-bezier(.19,.85,.24,1); }
+#discardSheet { opacity: 1; }
+#discardSheet:not([open]) { transform: translateY(calc(100% + 16px + env(safe-area-inset-bottom))); }
+@starting-style {
+  #discardSheet[open] { opacity: 1; transform: translateY(calc(100% + 16px + env(safe-area-inset-bottom))); }
+}
+/* Keep the entrance pose continuous if the dialog closes mid-animation. */
+#resultSheet .result-score { animation: score-in 390ms 85ms cubic-bezier(.2,.82,.3,1) backwards; }
+#resultSheet .firework { animation: score-in 275ms cubic-bezier(.2,.82,.3,1) backwards; animation-delay: var(--deal-delay); }
 @keyframes score-in {
   from { opacity: 0; transform: translateY(8px) scale(.97); }
   to { opacity: 1; transform: none; }
@@ -1801,6 +1816,20 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
     --discard-width: clamp(25px, 4.2svh, 40px);
   }
 }
+@media (min-width: 720px) {
+  .deck-reveal, .clue-chooser, .settings-popover { align-items: center; padding-bottom: 0; }
+  #discardSheet { margin: auto; }
+  .deck-reveal-panel, .clue-chooser-panel, .settings-popover-panel, #discardSheet:not([open]) {
+    transform: translateY(14px) scale(.985);
+    opacity: 0;
+  }
+  /* Native dialogs need their discrete display and overlay transitions. */
+  .deck-reveal-panel, .clue-chooser-panel, .settings-popover-panel {
+    transition: transform 170ms ease-in, opacity 110ms ease-in;
+  }
+  .is-open > :first-child { transform: none; opacity: 1; transition: transform 230ms ease-out, opacity 110ms ease-out; }
+  @starting-style { #discardSheet[open] { transform: translateY(14px) scale(.985); opacity: 0; } }
+}
 @media (min-width: 720px) and (min-height: 780px) {
   .app-shell:has(.game:not(.hidden)) { height: min(100dvh - 48px, 986px); padding-block: 14px 18px; }
   .game::before { inset-block: -14px -18px; border-radius: 24px; }
@@ -1814,6 +1843,11 @@ h2 { font-size: 1.28rem; letter-spacing: -.04em; font-weight: 800; }
   .setup-title h1 { font-size: clamp(46px, 5.1vw, 70px); }
 }
 
+
+@media (prefers-reduced-motion: reduce) {
+  .deck-reveal-panel, .clue-chooser-panel, .settings-popover-panel, .is-open > :first-child,
+  #discardSheet, #discardSheet[open] { transition-duration: 0s; }
+}
 
 /* Short landscape screens cannot fit two hands, the stacks and controls
    in one column. Keep the same hand coordinates across orientation changes. */
