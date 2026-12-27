@@ -63,7 +63,7 @@ async function postAction(base, payload) {
   return { response, body };
 }
 
-test("custom setup settings shape room state and survive reset", async (t) => {
+test("reset alternates the starting player and preserves custom settings", async (t) => {
   const server = spawn(process.execPath, ["test-support/reference.cjs"], {
     cwd: process.cwd(),
     env: { ...process.env, PORT: String(PORT) },
@@ -88,33 +88,6 @@ test("custom setup settings shape room state and survive reset", async (t) => {
     false
   );
 
-  const reset = await postAction(base, {
-    code: room.code,
-    viewerSeat: "A",
-    type: "reset"
-  });
-
-  assert.equal(reset.response.status, 200, JSON.stringify(reset.body));
-  assert.equal(reset.body.hints, 4);
-  assert.equal(reset.body.maxHints, 4);
-  assert.equal(reset.body.maxBombs, 1);
-  assert.equal(reset.body.maxScore, 25);
-  assert.equal(reset.body.deckCount, 40);
-  assert.equal("rainbow" in reset.body.fireworks, false);
-});
-
-test("reset alternates the starting player while preserving setup settings", async (t) => {
-  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
-    cwd: process.cwd(),
-    env: { ...process.env, PORT: String(PORT + 1) },
-    stdio: ["ignore", "pipe", "pipe"]
-  });
-  t.after(() => server.kill("SIGTERM"));
-  const base = baseUrl(PORT + 1);
-  await waitForServer(server, base);
-
-  const room = await createRoom(base, { hints: 4, bombs: 1, rainbow: false });
-  const initial = await readState(base, room.code, "A");
   assert.equal(initial.turnSeat, "A");
 
   const firstReset = await postAction(base, {
@@ -125,6 +98,9 @@ test("reset alternates the starting player while preserving setup settings", asy
 
   assert.equal(firstReset.response.status, 200, JSON.stringify(firstReset.body));
   assert.equal(firstReset.body.turnSeat, "B");
+  assert.equal(firstReset.body.hints, 4);
+  assert.equal(firstReset.body.deckCount, 40);
+  assert.equal("rainbow" in firstReset.body.fireworks, false);
   assert.equal(firstReset.body.maxHints, 4);
   assert.equal(firstReset.body.maxBombs, 1);
   assert.equal(firstReset.body.maxScore, 25);
@@ -194,41 +170,4 @@ test("setup allows zero bombs for no-mistake games", async (t) => {
   assert.equal(reset.response.status, 200, JSON.stringify(reset.body));
   assert.equal(reset.body.bombs, 0);
   assert.equal(reset.body.maxBombs, 0);
-});
-
-test("link previews are public, unpersonalized and leave room state and presence untouched", async (t) => {
-  const base = baseUrl(PORT + 6);
-  const server = spawn(process.execPath, ["test-support/reference.cjs"], {
-    env: { ...process.env, PORT: String(PORT + 6), HANABI_PUBLIC_ORIGIN: "https://cards.example" }
-  });
-  t.after(() => server.kill("SIGTERM"));
-  await waitForServer(server, base);
-  const { code } = await createRoom(base);
-  const info = await (await fetch(base + "/api/rooms?code=" + code)).json();
-  const path = "/join/" + code + "/" + info.inviteTag;
-  const home = await (await fetch(base)).text();
-  const invite = await fetch(base + path);
-  const html = await invite.text();
-  assert.equal(invite.status, 200);
-  assert.match(invite.headers.get("x-robots-tag"), /noindex/);
-  assert.match(html, /https:\/\/cards.example\/assets\/invite-preview.png/);
-  assert.ok(!html.includes(info.roomId) && !html.includes(info.inviteTag));
-  assert.equal(html, await (await fetch(base + "/join/000/invalid")).text());
-  assert.match(home, /https:\/\/cards.example\/assets\/home-preview.png/);
-  const graph = JSON.parse(home.match(/type="application\/ld\+json">([^<]+)</)[1]);
-  assert.equal(graph.url, "https://cards.example/");
-  assert.equal(graph.numberOfPlayers.value, 2);
-  for (const page of [home, html]) {
-    const image = new URL(page.match(/property="og:image" content="([^"]+)"/)[1]);
-    const bytes = Buffer.from(await (await fetch(base + image.pathname)).arrayBuffer());
-    assert.equal(bytes.readUInt32BE(16), 1200);
-    assert.equal(bytes.readUInt32BE(20), 630);
-  }
-  const stale = await fetch(base + "/events?seat=B&roomId=previous&code=" + code);
-  assert.equal(stale.status, 409);
-  const { response } = await postAction(base, { code, roomId: "previous", type: "forfeit", seat: "A" });
-  assert.equal(response.status, 409);
-  const room = await readState(base, code);
-  assert.equal(room.version, 1);
-  assert.equal(room.presence.B, false);
 });

@@ -4,7 +4,7 @@ import * as entrypoint from "./worker/index.mjs" with { type: "cf-worker" };
 // Keep local builds isolated from the live room namespace and reports.
 export default defineConfig(({ mode }) => {
   const production = mode === "live";
-  const id = process.env.HANABI_D1_ID;
+  const id = production ? process.env.HANABI_D1_ID : undefined;
   if (production && !id) throw new Error("Missing live Hanabi database ID");
   return {
     worker: {

@@ -36,6 +36,16 @@ test("real Worker serves safe metadata, claims seats once and never exposes face
   const html = await invite.text();
   assert.match(html, /invite-preview.png/);
   assert.ok(!html.includes(roomId) && !html.includes(room.inviteTag));
+  assert.equal(html, await (await fetch(origin + "/join/000/invalid")).text());
+  const graph = JSON.parse(home.match(/type="application\/ld\+json">([^<]+)</)[1]);
+  assert.equal(graph.url, "https://hanabi.andrewfinke.com/");
+  assert.equal(graph.numberOfPlayers.value, 2);
+  for (const page of [home, html]) {
+    const image = new URL(page.match(/property="og:image" content="([^"]+)"/)[1]);
+    const bytes = Buffer.from(await (await fetch(origin + image.pathname)).arrayBuffer());
+    assert.equal(bytes.readUInt32BE(16), 1200);
+    assert.equal(bytes.readUInt32BE(20), 630);
+  }
   assert.equal((await fetch(origin + room.claim, { method: "POST", headers: { origin } })).status, 409);
   assert.equal((await fetch(origin + room.claim, { method: "POST", headers: { origin: "https://other.example" } })).status, 403);
   const info = await (await fetch(origin + "/api/rooms" + query, { headers: { cookie: cookie.A } })).json();
@@ -43,7 +53,7 @@ test("real Worker serves safe metadata, claims seats once and never exposes face
   const partner = await (await fetch(origin + "/api/rooms" + query, { headers: { cookie: cookie.B } })).json();
   assert.equal(partner.seat, "B");
   const a = await connect(origin, room, "A", "&seat=B");
-  assert.equal(a.room.presence.B, false);
+  assert.deepEqual(a.room.presence, { A: true, B: false });
   assert.ok(!JSON.stringify(a.room).includes("playerId"));
   for (const card of a.room.players[0].hand) {
     assert.equal(card.color, undefined);
@@ -54,12 +64,15 @@ test("real Worker serves safe metadata, claims seats once and never exposes face
   assert.equal((await fetch(origin + "/api/replay" + query, { headers: { cookie: cookie.A } })).status, 409);
   const b = await connect(origin, room, "B");
   await a.next(p => p.room.presence.B);
+  assert.deepEqual(a.room.presence, { A: true, B: true });
+  assert.deepEqual(b.room.presence, a.room.presence);
   assert.equal(b.room.players[0].hand[0].id, a.room.players[0].hand[0].id);
   assert.ok(b.room.players[0].hand[0].color);
   const rejected = await b.command({ type: "discard", viewerSeat: "A", cardId: a.room.players[0].hand[0].id });
   assert.match(rejected.error, /Not your turn/);
   b.close();
   await a.next(p => !p.room.presence.B);
+  assert.deepEqual(a.room.presence, { A: true, B: false });
   a.close();
 });
 
@@ -139,6 +152,9 @@ test("rematch keeps private seat IDs, replay and CSV. D1 retries converge once p
   const reset = { id: crypto.randomUUID(), type: "reset", deal, turnId: a.room.turnId };
   const firstReset = await a.command(reset);
   assert.notEqual(firstReset.room.deal, deal);
+  const currentRoom = await (await fetch(origin + "/api/rooms" + room.query)).json();
+  assert.equal(currentRoom.roomId, room.roomId);
+  assert.equal(currentRoom.inviteTag, room.inviteTag);
   assert.equal((await a.command(reset)).room.deal, firstReset.room.deal);
   assert.deepEqual(await (await replay()).json(), full);
   assert.equal(await (await replay(".csv")).text(), csv);
@@ -176,7 +192,9 @@ test("rematch keeps private seat IDs, replay and CSV. D1 retries converge once p
 test("duplicate tabs share a seat, a dropped drag rolls back, and unrelated tables stay independent", async t => {
   const { origin, storage } = await start(t);
   const [room, other] = await Promise.all([table(origin), table(origin)]);
+  assert.match(room.code, /^\d{3}$/);
   assert.notEqual(room.code, other.code);
+  assert.notEqual(room.roomId, other.roomId);
   const a = await connect(origin, room, "A");
   const tab = await connect(origin, room, "A");
   const b = await connect(origin, room, "B");
