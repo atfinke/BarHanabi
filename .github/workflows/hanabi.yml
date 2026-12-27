@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -28,6 +28,13 @@ jobs:
       - run: npm run test:phones
       - run: NETWORK_MS=65 QUIET_MS=1000 npm run test:phones
       - run: npm run test:load -- 6
+      - name: Test live routing and secure cookies in local workerd
+        env:
+          HANABI_D1_ID: "00000000-0000-4000-b000-000000000001"
+        run: |
+          npm run build -- --mode live
+          node scripts/live-check.mjs
+          npx --no-install cf deploy --prebuilt --dry-run
 
   publish:
     needs: verify
@@ -46,10 +53,10 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       MODE: ${{ github.ref == 'refs/heads/main' && 'live' || 'preview' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
