@@ -5,7 +5,9 @@ to deploy.
 
 ## Current Shape
 
-- `server.js`: Node HTTP server, API, in-memory rooms, and SSE broadcaster.
+- `worker/index.mjs` handles Worker routing. `worker/room.mjs` owns SQLite state and hibernating sockets.
+- `server.js` contains shared game rules, private projections and CSV. The old HTTP adapter is a loopback-only test fixture.
+- `worker/reporting.mjs` delivers aggregate summaries to D1.
 - `public/`: dependency-free client.
 - `test/`: Node test runner coverage.
 - `.deploy/` and `screenshots/`: local-only; never commit their contents.
@@ -17,15 +19,14 @@ to deploy.
 - Do not add client dependencies unless there is a clear reason. The app is
   intentionally dependency-free for quick deploys.
 - Preserve the two-phone flow: creator defaults to player A, joiner defaults to
-  player B, but both can manually switch seats.
-- Existing rooms are in memory. Any server restart wipes active games.
+  player B, and both resume via an HttpOnly credential. Seat switching is for local debug only.
+- The separate live Render version still holds rooms in memory. Restarting or deploying it wipes active games.
 - Favor fixes that keep the app usable on iPhone-sized screens first.
 - Keep controls obvious. Avoid adding text-heavy help panels to the game screen.
 - The user may edit this repo concurrently. Re-read target files and diffs
   before patching, keep edits narrow, and never overwrite unrelated local work.
 - Treat end-game changes as user-owned unless explicitly asked to work on them.
-- Before deploying, run `node --check server.js`, `node --check public/app.js`,
-  and relevant `node --test` tests unless explicitly skipped.
+- Before release run `npm run check`, `npm test` and the mobile and load tests described in README.md.
 
 ## Test Discipline
 
@@ -45,13 +46,4 @@ to deploy.
 
 ## Deployment
 
-The current deployment target is Render Free:
-`https://bar-hanabi.onrender.com/`.
-
-- Service type: Web Service
-- Repository: `atfinke/BarHanabi`
-- Branch: `main`
-- Build command: `npm install`
-- Start command: `npm start`
-- Auto-deploy: On commit to `main`
-- Free instances sleep after inactivity; deploys and restarts wipe active rooms.
+Render Free still auto-deploys `main` at `https://bar-hanabi.onrender.com/`. Keep migration changes on a separate branch until the owner approves the coordinated switch. Read [the launch runbook](docs/cloudflare.md) before any release. Never merge the Cloudflare entrypoint while the Render auto-deploy trigger is active.
