@@ -1,0 +1,8 @@
+/*.js
+  Cache-Control: no-cache
+/styles.css
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
+/assets/*
+  Cache-Control: public, max-age=86400
