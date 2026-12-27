@@ -906,7 +906,7 @@ function connectEvents(code) {
     }
     if (firstDeal) {
       setSetupPending(false);
-      if (initialRoom || invitePath) warmCardArt();
+      if (invitePath) warmCardArt();
     }
   });
 
