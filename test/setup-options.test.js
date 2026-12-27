@@ -196,7 +196,7 @@ test("setup allows zero bombs for no-mistake games", async (t) => {
   assert.equal(reset.body.maxBombs, 0);
 });
 
-test("invite pages leave the room untouched and reject actions for an expired room", async (t) => {
+test("link previews are public, unpersonalized and leave room state and presence untouched", async (t) => {
   const base = baseUrl(PORT + 6);
   const server = spawn(process.execPath, ["server.js"], {
     env: { ...process.env, PORT: String(PORT + 6), HANABI_PUBLIC_ORIGIN: "https://cards.example" }
@@ -211,11 +211,19 @@ test("invite pages leave the room untouched and reject actions for an expired ro
   const html = await invite.text();
   assert.equal(invite.status, 200);
   assert.match(invite.headers.get("x-robots-tag"), /noindex/);
+  assert.match(html, /https:\/\/cards.example\/assets\/invite-preview.png/);
   assert.ok(!html.includes(info.roomId) && !html.includes(info.inviteTag));
   assert.equal(html, await (await fetch(base + "/join/000/invalid")).text());
+  assert.match(home, /https:\/\/cards.example\/assets\/home-preview.png/);
   const graph = JSON.parse(home.match(/type="application\/ld\+json">([^<]+)</)[1]);
   assert.equal(graph.url, "https://cards.example/");
   assert.equal(graph.numberOfPlayers.value, 2);
+  for (const page of [home, html]) {
+    const image = new URL(page.match(/property="og:image" content="([^"]+)"/)[1]);
+    const bytes = Buffer.from(await (await fetch(base + image.pathname)).arrayBuffer());
+    assert.equal(bytes.readUInt32BE(16), 1200);
+    assert.equal(bytes.readUInt32BE(20), 630);
+  }
   const stale = await fetch(base + "/events?seat=B&roomId=previous&code=" + code);
   assert.equal(stale.status, 409);
   const { response } = await postAction(base, { code, roomId: "previous", type: "forfeit", seat: "A" });

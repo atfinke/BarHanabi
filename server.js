@@ -1495,10 +1495,11 @@ function serveStatic(request, response) {
       ".webmanifest": "application/manifest+json; charset=utf-8"
     }[extension] || "application/octet-stream";
 
+    const cacheable = extension === ".webp" || extension === ".png";
     if (invite) response.setHeader("Referrer-Policy", "no-referrer");
     response.writeHead(200, {
       "content-type": contentType,
-      "cache-control": extension === ".webp" ? "public, max-age=86400" : "no-store"
+      "cache-control": cacheable ? "public, max-age=86400" : "no-store"
     });
     response.end(extension === ".html" ? renderPage(content.toString(), url.pathname) : content);
   });
