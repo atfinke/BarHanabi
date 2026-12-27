@@ -17,6 +17,9 @@
     <link rel="preload" href="/assets/type/manrope.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/assets/cards/back.webp" as="image">
     <link rel="stylesheet" href="/styles.css">
+    <script defer src="/feedback.js"></script>
+    <script defer src="/festival.js"></script>
+    <script defer src="/app.js"></script>
   </head>
   <body>
     <main class="app-shell">
@@ -290,16 +293,5 @@
 
       <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
     </main>
-
-    <script src="/feedback.js"></script>
-    <script src="/festival.js"></script>
-    <script>
-      (() => {
-        const appVersion = new URLSearchParams(window.location.search).get("v");
-        const appScript = document.createElement("script");
-        appScript.src = appVersion ? `/app.js?v=${encodeURIComponent(appVersion)}` : "/app.js";
-        document.body.append(appScript);
-      })();
-    </script>
   </body>
 </html>
