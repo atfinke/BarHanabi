@@ -16,7 +16,7 @@ The creator takes seat A and a new joiner takes B. Use two independent browser p
 
 [Apple TN3156](https://developer.apple.com/documentation/technotes/tn3156-create-rich-previews-for-messages) recommends a graphical image, a short caption in `og:title` and branding in `og:site_name`. Apple publishes no guaranteed safe area for text within the image. The current 1200 × 630 banner and 180 × 180 touch icon exceed the recommended minimums of 900 pixels wide and 108 pixels square. The invite HTML is about 20 KB and its image is under 660 KB, within the 1 MB page and 10 MB resource budgets.
 
-The invite keeps “Bar Hanabi” on the artwork and uses “Join my game” as the link caption. The name sits about 120 pixels above the lower edge. Its letters are about 22 pixels high at a display width of 320 CSS pixels. The full name fits the centered square and 2.4∶1 crops tested locally. Confirm the preview with a fresh link on a physical device.
+The homepage and invitations share the moonlit lake artwork and the browser title “Bar Hanabi”. The homepage link caption is “Bar Hanabi · Play Hanabi online for two” and invitations use “Join my game”. The name sits about 120 pixels above the lower edge of the artwork. Its letters are about 22 pixels high at a display width of 320 CSS pixels. The full name fits the centered square and 2.4∶1 crops tested locally. Confirm the preview with a fresh link on a physical device.
 
 ## Discovery and device checks
 
@@ -24,7 +24,7 @@ The sitemap lists only the home page. Invitations carry noindex and no-referrer.
 
 After publishing, inspect the home page in Search Console. Submit the canonical sitemap. Save the previous 28 days of impressions, clicks, CTR and average position for the home page, split by device. Compare with the following 28 days on the same property. Record unavailable history as missing. Search engines choose when to crawl and which image to display.
 
-Check both PNGs in social preview tools. Send the homepage, two different invitations and an expired invitation in Messages. Verify each destination and confirm that a preview alone changes no seat. Check native share, cancel and Copy Link on iOS, macOS and Android.
+Check both captions and the shared image in social preview tools. Send the homepage, two different invitations and an expired invitation in Messages. Verify each destination and confirm that a preview alone changes no seat. Check native share, cancel and Copy Link on iOS, macOS and Android.
 
 ## Home Screen checks
 

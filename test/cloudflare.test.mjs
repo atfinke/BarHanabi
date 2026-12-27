@@ -30,21 +30,24 @@ async function start(t) {
 test("real Worker serves safe metadata, claims seats once and never exposes faces via IDs", async t => {
   const { origin } = await start(t);
   const home = await (await fetch(origin)).text();
-  assert.match(home, /https:\/\/hanabi.andrewfinke.com\/assets\/home-preview.png/);
   const room = await table(origin);
   const { code, roomId, query, cookie } = room;
   const invite = await fetch(origin + "/join/" + code + "/" + room.inviteTag);
   assert.match(invite.headers.get("x-robots-tag"), /noindex/);
   assert.equal(invite.headers.get("x-frame-options"), "SAMEORIGIN");
   const html = await invite.text();
-  assert.match(html, /invite-preview.png/);
   assert.ok(!html.includes(roomId) && !html.includes(room.inviteTag));
   assert.equal(html, await (await fetch(origin + "/join/000/invalid")).text());
   const graph = JSON.parse(home.match(/type="application\/ld\+json">([^<]+)</)[1]);
   assert.equal(graph.url, "https://hanabi.andrewfinke.com/");
   assert.equal(graph.numberOfPlayers.value, 2);
-  for (const page of [home, html]) {
+  for (const [page, caption] of [[home, "Bar Hanabi · Play Hanabi online for two"], [html, "Join my game"]]) {
+    assert.match(page, /<title>Bar Hanabi<\/title>/);
+    assert.equal(page.match(/property="og:title" content="([^"]+)"/)[1], caption);
+    assert.equal(page.match(/name="twitter:title" content="([^"]+)"/)[1], caption);
     const image = new URL(page.match(/property="og:image" content="([^"]+)"/)[1]);
+    assert.equal(image.href, "https://hanabi.andrewfinke.com/assets/invite-preview.png");
+    assert.equal(page.match(/name="twitter:image" content="([^"]+)"/)[1], image.href);
     const bytes = Buffer.from(await (await fetch(origin + image.pathname)).arrayBuffer());
     assert.equal(bytes.readUInt32BE(16), 1200);
     assert.equal(bytes.readUInt32BE(20), 630);

@@ -7,11 +7,11 @@ function siteFor(publicOrigin, brand = "Bar Hanabi") {
   const origin = site.origin;
   const pages = {
     home: {
-      title: brand + " · Play Hanabi online for two",
+      caption: brand + " · Play Hanabi online for two",
       description: "Play a cooperative card game for two on separate phones or computers. Share a game code, give clues and build five fireworks, or add Rainbow for a sixth."
     },
     invite: {
-      title: "Join a game of " + brand,
+      caption: "Join my game",
       description: "Open your invitation to play Hanabi together on two devices."
     }
   };
@@ -23,16 +23,15 @@ function siteFor(publicOrigin, brand = "Bar Hanabi") {
   function renderPage(html, path) {
     const invite = /^\/join(?:\/|$)/.test(path);
     const page = invite ? pages.invite : pages.home;
-    const caption = invite ? "Join my game" : page.title;
     const canonical = origin + "/";
-    const image = origin + "/assets/" + (invite ? "invite" : "home") + "-preview.png";
-    const alt = invite ? "Bar Hanabi beneath gold, blue and red fireworks over a lake" : "Bar Hanabi, a cooperative card game for two, under fireworks over the lake";
+    const image = origin + "/assets/invite-preview.png";
+    const alt = "Bar Hanabi beneath gold, blue and red fireworks over a lake";
     const metadata = [
       ["name", "description", page.description],
       ["name", "robots", invite ? "noindex, nofollow, noarchive" : "max-image-preview:large"],
       ["property", "og:site_name", brand],
       ["property", "og:type", "website"],
-      ["property", "og:title", caption],
+      ["property", "og:title", page.caption],
       ["property", "og:description", page.description],
       ["property", "og:image", image],
       ["property", "og:image:type", "image/png"],
@@ -40,7 +39,7 @@ function siteFor(publicOrigin, brand = "Bar Hanabi") {
       ["property", "og:image:height", "630"],
       ["property", "og:image:alt", alt],
       ["name", "twitter:card", "summary_large_image"],
-      ["name", "twitter:title", caption],
+      ["name", "twitter:title", page.caption],
       ["name", "twitter:description", page.description],
       ["name", "twitter:image", image],
       ["name", "twitter:image:alt", alt]
@@ -49,7 +48,7 @@ function siteFor(publicOrigin, brand = "Bar Hanabi") {
     // to the lobby or put a code in the card artwork or structured data.
     if (!invite) metadata.push(["property", "og:url", canonical]);
     const head = [
-      '<title>' + escape(page.title) + '</title>',
+      '<title>' + escape(brand) + '</title>',
       ...metadata.map(([type, key, value]) => `<meta ${type}="${key}" content="${escape(value)}">`),
       '<link rel="image_src" href="' + image + '">'
     ];
