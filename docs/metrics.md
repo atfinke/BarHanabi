@@ -30,7 +30,7 @@ Daily reports group by deal creation day. Compare multi-day sums for rematches a
 
 | Field | Meaning |
 | --- | --- |
-| `since`, `asOf` | Window boundaries in legacy snapshots. D1 uses created and updated in Unix milliseconds |
+| `created`, `updated` | D1 deal creation and latest summary update in Unix milliseconds |
 | `lobbyRequests`, `rooms`, `filled` | GETs of the root page, created rooms and rooms that have seen both seats. GETs include refreshes and crawlers. |
 | `joins`, `reconnects` | First connection per seat per room and returns after the last tab closed. Parallel tabs do not add joins. |
 | `started`, `completed`, `outcomes` | Deals with a first accepted move, games ending by deck, strikes or perfect score, and counts by reason including forfeits |

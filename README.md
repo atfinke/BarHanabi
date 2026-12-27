@@ -1,6 +1,6 @@
 # Bar Hanabi
 
-A cooperative two-phone table, built with Codex. The Cloudflare migration lives on a separate branch. Render remains live until the coordinated switch.
+A cooperative two-phone table, built with Codex. [Play Bar Hanabi](https://hanabi.andrewfinke.com/) on Cloudflare.
 
 ## Local development
 
@@ -16,4 +16,4 @@ Use Node 24 and `npm ci`. Run `npm start` to build and serve the Worker at `http
 
 Browser tests use system Chromium, `CHROMIUM_PATH` or a browser installed with `npx playwright install chromium`. Build with `npm test` before running stand-alone scripts.
 
-[Migration and launch](docs/cloudflare.md) · [Game records](docs/metrics.md) · [Links and discovery](docs/hosting-and-discovery.md) · [Replay CSV](docs/replay-csv.md)
+[Cloudflare releases](docs/cloudflare.md) · [Game records](docs/metrics.md) · [Links and discovery](docs/hosting-and-discovery.md) · [Replay CSV](docs/replay-csv.md)

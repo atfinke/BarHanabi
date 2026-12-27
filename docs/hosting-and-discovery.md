@@ -2,11 +2,11 @@
 
 ## Public metadata
 
-The final origin is `https://hanabi.andrewfinke.com`. The Worker uses the configured `PUBLIC_ORIGIN` for canonical links, social images, structured data, robots and the sitemap. Previews set noindex and disallow indexing. The old Render URL is a separate origin.
+The production origin is `https://hanabi.andrewfinke.com`. The Worker uses the configured `PUBLIC_ORIGIN` for canonical links, social images, structured data, robots and the sitemap. The local preview sets noindex and disallows indexing.
 
 ## Room invitations
 
-Old `/#room=047` links still resolve the current short code. The new `/join/047/<generation>` links reject a reused code. The generation is public and survives a rematch. A new visitor taps Join before subscribing. A returning browser can resume its remembered seat. A host-only HttpOnly cookie authenticates the seat. Never put it in a URL.
+Invitations use `/join/047/<generation>` to reject a reused code. Players can also type a three-digit code in the lobby. The generation is public and survives a rematch. A new visitor taps Join before subscribing. A returning browser can resume its remembered seat. A host-only HttpOnly cookie authenticates the seat. Never put it in a URL.
 
 Both the table control and the room number in Settings open the system share sheet on supported devices. Canceling leaves the clipboard alone. Browsers without Web Share copy the link.
 

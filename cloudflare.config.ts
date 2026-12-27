@@ -1,8 +1,7 @@
 import { bindings, defineConfig, exports, triggers } from "cf/config";
 import * as entrypoint from "./worker/index.mjs" with { type: "cf-worker" };
 
-// The normal build is always isolated. Production needs an explicit mode and
-// pre-provisioned database. Linking the public host is a separate cutover step.
+// Keep local builds isolated from the live room namespace and reports.
 export default defineConfig(({ mode }) => {
   const production = mode === "live";
   const id = process.env.HANABI_D1_ID;
@@ -12,7 +11,7 @@ export default defineConfig(({ mode }) => {
       name: production ? "bar-hanabi" : "bar-hanabi-preview",
       compatibilityDate: "2026-12-17",
       entrypoint,
-      workersDev: !production,
+      workersDev: false,
       previewUrls: false,
       domains: production ? ["hanabi.andrewfinke.com"] : [],
       triggers: [triggers.scheduled({ schedule: "17 4 * * *" })],

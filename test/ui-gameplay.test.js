@@ -593,15 +593,6 @@ test("game state shows hints before bombs", () => {
   assert.match(script, /setStatText\(bombCount, `\$\{tableRoom\.bombs\}\/\$\{tableRoom\.maxBombs\}`\);/);
 });
 
-test("creator starts as A and joiners default to B", () => {
-  const script = read("public/app.js");
-
-  assert.ok(script.includes('await enterRoom(room.code, { defaultSeat: "A", forceSeat: true });'));
-  assert.ok(script.includes('await enterRoom(code, { defaultSeat: "B" });'));
-  assert.ok(script.includes('enterRoom(code, { defaultSeat: "B" });'));
-  assert.ok(script.includes('enterRoom(initialRoom, { defaultSeat: "B" });'));
-});
-
 test("only local debug=true enables seat changes from Settings, double tap or keyboard", () => {
   const publicClient = loadClientForUiStateTest({ search: "?debug=true", hostname: "hanabi.andrewfinke.com" });
   assert.equal(publicClient.document.querySelector("#switchSeatButton").hidden, true);

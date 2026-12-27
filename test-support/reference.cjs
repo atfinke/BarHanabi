@@ -3,12 +3,12 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 
-const { renderPage, discoveryFile } = require("../site").siteFor(process.env.HANABI_PUBLIC_ORIGIN || "https://bar-hanabi.onrender.com");
+const { renderPage, discoveryFile } = require("../site").siteFor(process.env.HANABI_PUBLIC_ORIGIN || "https://cards.example");
 
 const PORT = process.env.PORT || 3000;
 const DEBUG_ACTIONS_ENABLED = process.env.BAR_HANABI_DEBUG_ACTIONS === "1";
 const PUBLIC_DIR = path.join(__dirname, "../public");
-// Test-only transport for the pre-migration HTTP fixtures. Never bundled or served by the Worker.
+// Test-only transport for the game rule fixtures. Never bundled or served by the Worker.
 const { makeRoom, replayState, replayCsv, publicState: view, handleAction: reduce, handleDebugPlayValid: debug } = require("../server");
 const normalizeSeat = (seat) => String(seat || "").toUpperCase();
 const rooms = new Map();

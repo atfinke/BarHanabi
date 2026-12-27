@@ -175,7 +175,7 @@ createRoomButton.addEventListener("click", async () => {
       method: "POST",
       body: readSetupSettings()
     });
-    await enterRoom(room.code, { defaultSeat: "A", forceSeat: true });
+    await enterRoom(room.code, { forceSeat: true });
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -210,7 +210,7 @@ joinForm.addEventListener("submit", async (event) => {
   if (!roomCodeInput.validity.valid || createRoomButton.disabled) return;
   setSetupPending(true);
   try {
-    await enterRoom(code, { defaultSeat: "B" });
+    await enterRoom(code);
     if (!state.currentCode) roomCodeInput.select();
   } catch (error) {
     showToast(error.message);
@@ -374,13 +374,6 @@ forfeitButton.addEventListener("click", async () => {
   }
 });
 
-window.addEventListener("hashchange", () => {
-  const code = readHashRoom();
-  if (code && code !== state.currentCode) {
-    enterRoom(code, { defaultSeat: "B" });
-  }
-});
-
 window.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     reconnectCurrentRoom();
@@ -402,13 +395,10 @@ window.addEventListener("online", () => {
 
 applyPlayerPreferences(loadPlayerPreferences());
 
-const initialRoom = readHashRoom();
 const invitePath = /^\/join(?:\/|$)/.test(window.location.pathname);
 if (invitePath) {
   const match = /^\/join\/(\d{3})\/([0-9a-f]{12})\/?$/.exec(window.location.pathname);
   prepareInvite(match?.[1], match?.[2]);
-} else if (initialRoom) {
-  enterRoom(initialRoom, { defaultSeat: "B" });
 } else {
   window.addEventListener("load", warmCardArt, { once: true });
 }
@@ -421,14 +411,13 @@ async function prepareInvite(code, tag) {
     const room = code && await request("/api/rooms?code=" + encodeURIComponent(code));
     if (state.currentCode) return;
     if (!room || room.inviteTag !== tag) return showInvalidInvite();
-    const known = room.seat;
-    if (known) {
-      await enterRoom(code, { defaultSeat: known, tag });
+    if (room.seat) {
+      await enterRoom(code, { tag });
       return;
     }
     inviteButton.textContent = (room.status === "ended" ? "Replay " : "Join ") + code;
     inviteButton.hidden = false;
-    inviteButton.onclick = () => enterRoom(code, { defaultSeat: "B", tag });
+    inviteButton.onclick = () => enterRoom(code, { tag });
   } catch (error) {
     showInvalidInvite(error.status !== 404);
   }
@@ -440,11 +429,6 @@ function showInvalidInvite(offline = false) {
   inviteNotice.textContent = offline ? "Couldn’t connect. Try again." : "This game link has expired.";
   inviteNotice.hidden = false;
   if (!offline) replaceGameUrl("/");
-}
-
-function readHashRoom() {
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  return (params.get("room") || "").trim().toUpperCase();
 }
 
 function readSetupSettings() {
@@ -550,7 +534,7 @@ async function enterRoom(code, options = {}) {
   resetReplayState({ update: false });
   state.room = null;
   state.hasRenderedRoom = false;
-  // A short code may belong to an unrelated game after a server restart.
+  // A short code can be reused after room expiry.
   state.roomId = room.roomId;
   state.inviteTag = room.inviteTag;
   resetReplayHandViews();
@@ -1104,41 +1088,31 @@ async function action(payload, options = {}) {
 let sharingInvite = false;
 async function shareRoomLink() {
   const code = state.currentCode;
-  if (sharingInvite || !code || !state.room) return;
+  if (sharingInvite || !code || !state.inviteTag || !state.room) return;
   if (!state.isOnline) return showToast("Reconnecting…");
   sharingInvite = true;
+  const url = roomShareUrl(code);
   try {
     // Call share synchronously while the tap still carries user activation.
     if (navigator.share) {
       try {
-        await navigator.share({ title: "Bar Hanabi", url: roomShareUrl(code) });
+        await navigator.share({ title: "Bar Hanabi", url });
         return;
       } catch (error) {
         if (error.name === "AbortError" || state.currentCode !== code) return;
       }
     }
-    await copyRoomLink();
+    await copyTextToClipboard(url);
+    showToast("Link copied");
+  } catch (error) {
+    showToast(`Copy failed · ${code}`);
   } finally {
     sharingInvite = false;
   }
 }
 
-async function copyRoomLink() {
-  const code = state.currentCode || state.room?.code || roomCodeLabel.textContent.trim();
-  if (!code) return;
-
-  const url = roomShareUrl(code);
-  try {
-    await copyTextToClipboard(url);
-    showToast("Link copied");
-  } catch (error) {
-    showToast(`Copy failed · ${code}`);
-  }
-}
-
 function roomShareUrl(code) {
-  const path = state.inviteTag ? "/join/" + code + "/" + state.inviteTag : "/#room=" + encodeURIComponent(code);
-  return new URL(path, window.location.origin).href;
+  return new URL(`/join/${code}/${state.inviteTag}`, window.location.origin).href;
 }
 
 // Preserve debug mode on reload without putting it in shared invitations.
